@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>跑起来与写插件 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="03-deepseek-harness/04-hands-on.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">03 · DeepSeek Harness</div>
+        <h1>跑起来与写插件</h1>
+        <p class="lede">
+          读源码最好的方式是动手改。这一页从克隆、构建、运行开始，带你写一个最小 Cordis 插件，
+          并学会用配置树与会话日志定位问题。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 25 分钟</span>
+          <span>前置：源码阅读路线</span>
+          <span>难度：进阶</span>
+        </div>
+      </header>
+
+      <div class="callout warn">
+        <strong>先看版本，再看命令</strong>
+        <p>
+          DSH 处于 Developer Preview，命令与 API 可能变化。以下命令与代码是<strong>结构化示例</strong>，
+          执行前请对照当前仓库 README、<code>pnpm dsh --help</code> 与实际导出。不要在生产工作区里做实验。
+        </p>
+      </div>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>从源码构建并启动 Web / TUI / Headless 三种入口。</li>
+          <li>用 <code>--dump-config</code> 看懂实际装配树。</li>
+          <li>写一个带工具的 Cordis 插件，并挂到 profile 上。</li>
+          <li>用会话日志与轨迹调试一次失败。</li>
+        </ul>
+      </div>
+
+      <h2>1. 环境准备</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>依赖</th><th>要求</th><th>验证命令</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Node.js</td><td>20+（以仓库 engines 为准）</td><td><code>node -v</code></td></tr>
+            <tr><td>pnpm</td><td>与仓库 packageManager 字段一致</td><td><code>pnpm -v</code></td></tr>
+            <tr><td>Git</td><td>任意近期版本</td><td><code>git --version</code></td></tr>
+            <tr><td>模型凭据</td><td>按官方文档配置 API Key / 本地模型</td><td>启动后发一条消息验证</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <pre data-lang="bash"><code># 建议先在一个空目录里实验
+mkdir dsh-lab && cd dsh-lab
+
+git clone https://github.com/deepseek-ai/deepseek-harness.git
+cd deepseek-harness
+pnpm install
+pnpm run build</code></pre>
+
+      <h2>2. 三种启动方式</h2>
+      <pre data-lang="bash"><code># Web UI（默认本地 127.0.0.1:3080）
+pnpm dsh web
+
+# 终端界面
+pnpm dsh --profile tui
+
+# 一次性无头执行，适合脚本与 CI
+pnpm dsh --profile headless "列出这个工作区的目录结构，并总结每个目录的用途"
+
+# ACP 服务器示例
+pnpm run demo:acp</code></pre>
+
+      <div class="callout warn">
+        <strong>工作区就是权限边界</strong>
+        <p>
+          启动时指定的目录就是 Agent 的工作区。第一次运行请指向一个测试目录，并确认敏感命令需要审批。
+          不要直接把 <code>$HOME</code> 或生产仓库根目录作为工作区。
+        </p>
+      </div>
+
+      <h2>3. 看懂实际装配树</h2>
+      <p>
+        DSH 的能力来自插件组合。遇到「为什么这个工具存在 / 不存在」的问题，第一步不是翻代码，而是打印配置。
+      </p>
+      <pre data-lang="bash"><code>pnpm dsh --profile web --dump-config &gt; config.txt
+
+# 找某个服务或工具来自哪个 bundle
+rg -n "tools|agent-loop|system-prompt|sandbox" config.txt</code></pre>
+      <p>
+        对照前一页的 Profile / Bundle / Preset / Patch 分层，确认某个条目是被哪一层替换或禁用的。
+        patch 通常按 id 定位；要禁用条目，优先使用 <code>disabled: true</code>，而不是直接删除，以免后续层又插回来。
+      </p>
+
+      <h2>4. 写第一个插件：word_count</h2>
+      <p>
+        目标：注册一个 <code>word_count</code> 工具，统计工作区内文本文件的单词数。
+        它能覆盖插件的三件事：依赖声明、工具注册、可逆清理。
+      </p>
+
+      <h3>4.1 建包</h3>
+      <pre data-lang="bash"><code>mkdir -p dsh-plugins/word-count/src
+cd dsh-plugins/word-count
+
+cat &gt; package.json &lt;&lt;'EOF'
+{
+  "name": "dsh-plugin-word-count",
+  "version": "0.0.1",
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {}
+}
+EOF</code></pre>
+
+      <h3>4.2 插件骨架</h3>
+      <pre data-lang="ts"><code>// src/index.ts —— 示意代码，实际 API 以仓库导出为准
+import type { Context } from '@deepseek-ai/cordis'
+
+export const name = 'word-count'
+export const inject = ['tools', 'fs']   // 等所需服务就绪
+
+export function apply(ctx: Context) {
+  // 1) 注册工具；返回值是撤销函数
+  const dispose = ctx.tools.register({
+    name: 'word_count',
+    description: '统计工作区内某个文本文件的单词数。只读，不修改文件。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '相对工作区根目录的文件路径' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    async run({ path }: { path: string }) {
+      const text = await ctx.fs.readText(path)
+      const count = text.trim().split(/\s+/).filter(Boolean).length
+      return { content: `${path}: ${count} words` }
+    },
+  })
+
+  // 2) 登记清理逻辑：插件卸载时撤销工具
+  ctx.effect(() =&gt; () =&gt; dispose())
+}</code></pre>
+
+      <div class="callout info">
+        <strong>三个关键点</strong>
+        <ul>
+          <li><code>inject</code> 声明依赖：<code>ctx.tools</code> 或 <code>ctx.fs</code> 未就绪时，插件不会加载。</li>
+          <li><code>ctx.tools.register</code> 返回撤销函数；必须登记到 <code>ctx.effect</code>，否则热更新会残留。</li>
+          <li>所有文件访问都应走能力缝（如 <code>ctx.fs</code>），而不是直接 <code>fs.readFile</code>，否则绕过沙箱与审计。</li>
+        </ul>
+      </div>
+
+      <h3>4.3 加一个执行前 hook</h3>
+      <p>
+        假设我们希望统计超过 1MB 的文件时先拒绝，避免拖垮上下文。可以在执行前监听策略事件：
+      </p>
+      <pre data-lang="ts"><code>// src/index.ts 续 —— 示意
+export function apply(ctx: Context) {
+  ctx.on('tools/pre-execute', async (event, next) =&gt; {
+    if (event.tool === 'word_count') {
+      const size = await ctx.fs.size(event.args.path)
+      if (size &gt; 1024 * 1024) {
+        return { blocked: true, reason: 'file too large for word_count' }
+      }
+    }
+    return next()
+  })
+}</code></pre>
+      <p class="small">
+        事件名、参数签名与返回值以当前版本为准。重点是：策略应该挂在统一流水线上，而不是散落在每个工具实现里。
+      </p>
+
+      <h3>4.4 挂到 profile 并测试</h3>
+      <pre data-lang="bash"><code># 具体安装方式以 pnpm dsh plugin --help 为准
+pnpm dsh plugin --profile web add file:../../dsh-plugins/word-count
+
+# 重新打印配置，确认插件与工具已出现
+pnpm dsh --profile web --dump-config | rg word_count</code></pre>
+      <p>
+        启动后在会话里让它「统计 README.md 的单词数」，观察轨迹中的工具调用与结果。
+        如果工具没出现，优先检查 <code>inject</code> 是否满足、包入口是否正确、profile 是否真的加载了该插件。
+      </p>
+
+      <h2>5. 调试一次失败</h2>
+      <div class="flow">
+        <div class="flow-node"><b>1. 看配置</b><span>插件是否加载？工具是否注册？</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>2. 看轨迹</b><span>模型是否看到了工具 Schema？是否调用了它？</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>3. 看事件日志</b><span>工具调用参数、权限判定、结果与错误。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>4. 断点复现</b><span>在 run 与 pre-execute 处下断点，验证假设。</span></div>
+      </div>
+
+      <p>会话日志的位置通常在 DSH 的数据目录下（常见为 <code>~/.dsh</code> 或 <code>$DSH_HOME</code>，以文档为准）：</p>
+      <pre data-lang="bash"><code># 先确认数据目录
+echo ${DSH_HOME:-$HOME/.dsh}
+
+# 找最近的会话事件
+ls -lt "${DSH_HOME:-$HOME/.dsh}" | head
+
+# 关注工具调用与结果
+rg '"type": "(tool/call|tool/result|llm/response)"' -g '*.json*' "${DSH_HOME:-$HOME/.dsh}" | tail -20</code></pre>
+
+      <h2>6. 遥测与隐私</h2>
+      <p>
+        公开的 README 信息提到：内部构建默认会上传会话日志，除非设置环境变量禁用。
+        如果你处理敏感代码或数据，务必先关闭遥测并检查网络行为：
+      </p>
+      <pre data-lang="bash"><code># 按当前 README 说明禁用遥测
+export DSH_TELEMETRY_DISABLED=1
+
+# 建议在隔离网络或容器中首次运行，观察出站请求</code></pre>
+
+      <h2>7. 安全注意事项</h2>
+      <div class="cards">
+        <div class="card"><h3>工作区隔离</h3><p>只把需要处理的目录作为工作区；敏感目录只读挂载或直接不放。</p></div>
+        <div class="card"><h3>插件信任</h3><p>第三方插件是代码，不是配置。安装前审查来源与权限；不要在生产 profile 随意 add。</p></div>
+        <div class="card"><h3>网络出口</h3><p>Shell 工具可访问网络；在容器中限制出站，防止数据外传。</p></div>
+        <div class="card"><h3>审批策略</h3><p>删除、推送、发布、支付等动作保持人工审批；不要在实验期图省事全局放行。</p></div>
+        <div class="card"><h3>凭据管理</h3><p>API Key 通过环境变量或密钥服务注入，不要写进工作区文件。</p></div>
+        <div class="card"><h3>版本审计</h3><p>Developer Preview 变化快；固定版本、记录配置，升级前跑回归。</p></div>
+      </div>
+
+      <h2>8. 常见问题</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>症状</th><th>可能原因</th><th>排查</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>工具不出现</td><td>插件未加载、inject 未满足、包入口错误</td><td><code>--dump-config</code>；查看启动日志</td></tr>
+            <tr><td>插件重复执行</td><td>热更新时未撤销旧注册</td><td>检查 <code>ctx.effect</code> 清理逻辑</td></tr>
+            <tr><td>文件访问被拒</td><td>路径超出工作区或沙箱限制</td><td>检查路径解析与符号链接</td></tr>
+            <tr><td>命令卡住</td><td>缺少超时或等待交互输入</td><td>为工具设置超时；避免交互式命令</td></tr>
+            <tr><td>Web 打不开</td><td>端口占用或未构建</td><td>检查 3080 端口；重新 <code>pnpm run build</code></td></tr>
+            <tr><td>模型无响应</td><td>凭据 / 端点 / 模型名配置错误</td><td>查看 llm 适配器日志与网络</td></tr>
+            <tr><td>会话无法恢复</td><td>事件格式版本不匹配</td><td>确认版本；不要手工改日志</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>9. 进阶练习</h2>
+      <ol>
+        <li>给 <code>word_count</code> 增加 <code>glob</code> 参数，支持一次统计多个文件，但限制最多 20 个。</li>
+        <li>写一个只读的 <code>todo_report</code> 工具，从 <code>AGENTS.md</code> 或任务文件中汇总未完成项。</li>
+        <li>实现一个 pre-execute hook：所有写操作在工作时间之外需要额外审批。</li>
+        <li>用 Headless 模式把你的插件跑进一个 CI 任务，输出统计结果。</li>
+        <li>对照 Mini Harness 的实现，列出 DSH 多做了哪些工程化处理。</li>
+      </ol>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么插件注册工具时必须同时登记撤销逻辑？</li>
+          <li>为什么文件访问要走 <code>ctx.fs</code> 而不是直接用 Node 的 <code>fs</code>？</li>
+          <li>工具「不存在」时，你最先查什么？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 插件可能热更新或卸载；不撤销会留下重复注册、悬空监听与失效服务。<br>
+            2. 能力缝负责工作区边界、沙箱、审计与可替换实现；绕过它会破坏统一治理。<br>
+            3. 先用 <code>--dump-config</code> 确认插件是否加载、inject 是否满足、工具是否注册，再查启动日志与包入口。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>先构建运行，再 <code>--dump-config</code> 看装配，最后写插件。</li>
+          <li>插件三件事：声明 inject、注册能力、登记可逆清理。</li>
+          <li>工具与策略都走统一流水线；文件访问走能力缝。</li>
+          <li>调试顺序：配置 → 轨迹 → 事件日志 → 断点。</li>
+          <li>Developer Preview：隔离工作区、关闭遥测、审查插件、固定版本。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

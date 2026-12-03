@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>评测与可观测性 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="02-harness/06-evaluation.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">02 · Harness 工程</div>
+        <h1>评测与可观测性</h1>
+        <p class="lede">
+          Agent 是非确定的，改一行提示词或换一个工具，行为就可能变化。
+          没有 Trace 与评测，你无法判断「变好了」还是「碰巧过了」。这一页建立度量与回归的方法。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 20 分钟</span>
+          <span>前置：多 Agent 协作</span>
+          <span>难度：中级</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>设计一套 Agent Trace，能回答「它为什么这么做」。</li>
+          <li>区分工具级、轨迹级与端到端评测。</li>
+          <li>理解基准、可靠性与成本指标的局限。</li>
+          <li>把评测接进 CI，防止 Harness 改动造成静默退化。</li>
+        </ul>
+      </div>
+
+      <h2>1. 为什么 Agent 评测特别难</h2>
+      <ul>
+        <li><strong>非确定</strong>：同样输入可能走不同路径，单次通过不代表稳定。</li>
+        <li><strong>多步组合</strong>：每一步 95% 可靠，20 步后只剩约 36%。</li>
+        <li><strong>结果与过程分离</strong>：答案对了，过程可能越权或浪费；过程对了，结果也可能碰巧错。</li>
+        <li><strong>环境相关</strong>：模型、工具、沙箱、数据版本都会影响结果。</li>
+        <li><strong>评测集会过时</strong>：模型与工具迭代后，旧样本可能不再有区分度。</li>
+      </ul>
+
+      <h2>2. 三层度量：Trace、指标、评测集</h2>
+      <div class="stack">
+        <div class="stack-layer">
+          <div class="idx">1</div>
+          <div><b>Trace（轨迹）</b><span>每一步的模型输入输出、工具调用与结果、审批、错误、Token 与耗时。用于调试与回放。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">2</div>
+          <div><b>Metrics（指标）</b><span>成功率、平均步数、Token 成本、延迟、人工介入率、越权拦截率、失败类型分布。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">3</div>
+          <div><b>Evals（评测集）</b><span>一组带期望结果的真实任务，用于改动前后对比与回归门禁。</span></div>
+        </div>
+      </div>
+
+      <h3>2.1 一条合格的 Trace 包含什么</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>字段</th><th>内容</th><th>用途</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>会话 / 任务 ID</td><td>关联完整事件流</td><td>跨步骤追踪、回放</td></tr>
+            <tr><td>step 序号</td><td>第几轮决策</td><td>定位卡点与循环</td></tr>
+            <tr><td>模型请求</td><td>模型名、上下文摘要、工具集、参数</td><td>复现与成本分析</td></tr>
+            <tr><td>模型响应</td><td>文本、工具调用、用量、延迟</td><td>判断决策质量</td></tr>
+            <tr><td>工具调用</td><td>名称、参数、权限判定、审批人</td><td>审计与安全分析</td></tr>
+            <tr><td>工具结果</td><td>状态、摘要、产物路径、耗时</td><td>判断观察是否有效</td></tr>
+            <tr><td>状态变化</td><td>任务进度、剩余预算、停止原因</td><td>解释为何结束</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <strong>隐私与安全</strong>
+        <p>
+          Trace 会包含用户输入、文件内容与工具结果，可能含敏感信息。生产环境需要脱敏、访问控制与保留策略，
+          不要把完整 Trace 长期明文存放在无权限控制的地方。
+        </p>
+      </div>
+
+      <h2>3. 三类评测</h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>层级</th><th>评什么</th><th>例子</th><th>特点</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>工具级</strong></td>
+              <td>单个工具是否正确、安全、稳定</td>
+              <td>read_file 是否阻止路径穿越；search 是否返回预期结果</td>
+              <td>确定性高、可单元测试、成本低</td>
+            </tr>
+            <tr>
+              <td><strong>轨迹级</strong></td>
+              <td>过程是否合理：步数、工具选择、是否越权、是否重复</td>
+              <td>不得调用生产写接口；不得连续 3 次相同调用</td>
+              <td>可用规则断言，部分可自动判定</td>
+            </tr>
+            <tr>
+              <td><strong>端到端</strong></td>
+              <td>任务是否完成、质量是否达标</td>
+              <td>测试是否通过；报告是否引用正确来源</td>
+              <td>最接近真实价值，但判定成本高</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>3.1 结果预言机（Outcome Oracle）</h3>
+      <p>
+        尽量用可执行的判定代替主观评价：测试、编译、lint、类型检查、Schema 校验、数据库状态比对。
+        有测试的编码任务天然适合 Agent，因为「完成」可以被机器验证。
+      </p>
+
+      <h3>3.2 LLM-as-Judge 的注意事项</h3>
+      <ul>
+        <li>评委模型也有偏好与盲区；评分标准要具体到可核对。</li>
+        <li>最好给出参考答案或评分 rubric，并要求引用证据。</li>
+        <li>抽样人工复核，定期校准评委与人工的一致性。</li>
+        <li>不要用同一个模型既生成又评判，容易自我偏袒。</li>
+      </ul>
+
+      <h2>4. 基准（Benchmark）怎么用</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>基准</th><th>侧重</th><th>使用时注意</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>SWE-bench / Verified</td><td>真实仓库 issue 修复</td><td>与 Harness 强相关；数据污染与过拟合风险</td></tr>
+            <tr><td>Terminal-Bench</td><td>终端环境中的多步任务</td><td>更接近 Harness 能力，仍受环境与工具影响</td></tr>
+            <tr><td>GAIA</td><td>通用助理任务</td><td>偏工具使用与多步推理</td></tr>
+            <tr><td>WebArena</td><td>网页操作</td><td>环境稳定性与可复现性挑战</td></tr>
+            <tr><td>自建业务评测集</td><td>真实业务任务</td><td>最有价值，但需要持续维护与防泄漏</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>基准是路标，不是终点</strong>
+        <p>
+          公开报道中，前沿模型在 SWE-bench Verified 上的差距已缩小到约 5 个百分点，排名变化也可能来自 Harness 优化。
+          对你而言，最重要的基准是<strong>自己的业务评测集</strong>：真实输入、真实工具、真实验收标准。
+        </p>
+      </div>
+
+      <h2>5. 可靠性数学</h2>
+      <p>把每一步的可靠率记作 p，n 步串联的整体可靠率约为 pⁿ：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>单步可靠率</th><th>10 步</th><th>20 步</th><th>50 步</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>0.95</td><td>约 60%</td><td>约 36%</td><td>约 8%</td></tr>
+            <tr><td>0.99</td><td>约 90%</td><td>约 82%</td><td>约 61%</td></tr>
+            <tr><td>0.999</td><td>约 99%</td><td>约 98%</td><td>约 95%</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>这解释了为什么 Harness 要努力做三件事：</p>
+      <ul>
+        <li><strong>减少步数</strong>：更好的工具、代码作为动作、并行减少往返。</li>
+        <li><strong>提高单步可靠率</strong>：更清晰的 Schema、更好的上下文、结果校验。</li>
+        <li><strong>增加恢复能力</strong>：失败重试、checkpoint、回滚与人工接管。</li>
+      </ul>
+
+      <h2>6. 指标看板</h2>
+      <p>一个可用的 Agent 指标看板至少包含：</p>
+      <div class="cards">
+        <div class="card"><h4>效果</h4><p>任务成功率、一次通过率、人工接管率、按任务类型的失败分布。</p></div>
+        <div class="card"><h4>效率</h4><p>平均步数、P50/P95 延迟、每任务 Token、每成功任务成本。</p></div>
+        <div class="card"><h4>安全</h4><p>越权拦截次数、审批拒绝率、注入尝试、敏感信息命中。</p></div>
+        <div class="card"><h4>稳定性</h4><p>超时率、工具错误率、循环检测触发、模型 5xx 与重试。</p></div>
+        <div class="card"><h4>质量</h4><p>测试通过率、lint/类型错误、评审驳回率、用户反馈。</p></div>
+        <div class="card"><h4>成本</h4><p>缓存命中率、模型路由分布、预算告警、异常消耗。</p></div>
+      </div>
+
+      <h2>7. 把评测接进 CI</h2>
+      <pre data-lang="yaml"><code># 示意：每次修改提示词、工具或模型配置时跑回归
+agent-eval:
+  on: [pull_request]
+  steps:
+    - run: python evals/run.py --suite smoke
+    - run: python evals/run.py --suite coding --repeat 3
+    - run: python evals/gate.py --min-success 0.85 --max-cost 1.20
+</code></pre>
+      <ul>
+        <li><strong>小步快跑</strong>：先跑 smoke（几分钟），再跑完整套件。</li>
+        <li><strong>重复采样</strong>：非确定系统至少跑 3 次，看方差而不是单次。</li>
+        <li><strong>回归门禁</strong>：成功率、成本、延迟、安全指标任一显著退化就阻断。</li>
+        <li><strong>版本化</strong>：评测集、提示词、工具 Schema、模型配置都打版本。</li>
+      </ul>
+
+      <h2>8. 从 Trace 调试一次失败</h2>
+      <div class="flow">
+        <div class="flow-node"><b>1. 定位失败步骤</b><span>看状态与停止原因，找到第一个偏离预期的 step。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>2. 看输入</b><span>当时上下文里是否缺少关键信息或被噪声干扰。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>3. 看决策</b><span>模型为什么选了这个工具/参数；Schema 是否有歧义。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>4. 看结果</b><span>工具是否按预期执行；错误信息是否可操作。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>5. 归因修复</b><span>上下文 / 工具 / 权限 / 验证 / 模型，逐类排除。</span></div>
+      </div>
+
+      <div class="callout tip">
+        <strong>一个实用规则</strong>
+        <p>
+          每次线上失败都追问：<strong>哪一层本可以阻止它</strong>？是上下文没给、工具没校验、权限没拦住、
+          还是验证没做？把修复落在对应层，而不是只改提示词。
+        </p>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么「单次跑通」不能证明 Agent 可靠？</li>
+          <li>工具级、轨迹级、端到端评测各自的优缺点是什么？</li>
+          <li>如果成功率从 90% 降到 85%，你会先看哪些 Trace 字段？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. Agent 非确定，同样输入可能走不同路径；需要重复采样、看方差与失败分布，而不是单次结果。<br>
+            2. 工具级确定、便宜、可单测，但覆盖不到全局；轨迹级能检查过程与安全，但规则设计成本高；端到端最接近价值，但判定成本高且易受环境波动影响。<br>
+            3. 先看失败步骤的状态与停止原因、该步上下文摘要、工具调用与结果、错误分布，以及是否集中在某类任务/工具/模型版本。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>三层度量：Trace 解释过程，指标看趋势，评测集做回归。</li>
+          <li>尽量用可执行的预言机判定结果，LLM 评委需校准与人工复核。</li>
+          <li>基准是路标；真正重要的是自己的业务评测集。</li>
+          <li>可靠性 pⁿ 会复利衰减，Harness 要减少步数、提高单步可靠率、增加恢复。</li>
+          <li>评测要进 CI，并版本化提示词、工具、模型与评测集。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

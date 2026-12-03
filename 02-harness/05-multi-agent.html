@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>多 Agent 协作 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="02-harness/05-multi-agent.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">02 · Harness 工程</div>
+        <h1>多 Agent 协作</h1>
+        <p class="lede">
+          多 Agent 不是「更高级的 Agent」，而是一种用成本换取上下文隔离与并行的手段。
+          这一页讲清什么时候值得拆、怎么拆、以及拆完之后会多出哪些麻烦。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 18 分钟</span>
+          <span>前置：记忆与会话</span>
+          <span>难度：中级</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>判断一个任务是否真的需要多 Agent。</li>
+          <li>理解 Spawn 与 Fork 的区别，以及各自适合的交接方式。</li>
+          <li>掌握 Orchestrator-Workers、Pipeline、Debate 等协作模式。</li>
+          <li>避开共享文件系统、成本失控与可靠性衰减三个坑。</li>
+        </ul>
+      </div>
+
+      <h2>1. 先问：真的需要多 Agent 吗</h2>
+      <p>
+        公开工程经验反复强调：大多数场景不需要多 Agent。
+        多 Agent 的主要收益是<strong>上下文隔离</strong>、<strong>专业化分工</strong>与<strong>并行</strong>；
+        主要代价是成本、延迟、调试复杂度与状态一致性。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>信号</th><th>适合多 Agent？</th><th>理由</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>子任务彼此独立、可并行</td><td>是</td><td>并行节省时间，上下文互不污染</td></tr>
+            <tr><td>需要读大量材料但只回传结论</td><td>是</td><td>子 Agent 作为上下文防火墙</td></tr>
+            <tr><td>不同子任务需要不同工具/权限</td><td>是</td><td>按角色最小授权</td></tr>
+            <tr><td>任务需要多视角评审</td><td>可以</td><td>Debate / Evaluator 模式</td></tr>
+            <tr><td>只是「希望模型更聪明」</td><td>否</td><td>多 Agent 不会提升底层推理，只会放大成本</td></tr>
+            <tr><td>子任务强依赖、频繁共享状态</td><td>通常否</td><td>协调成本高于收益</td></tr>
+            <tr><td>延迟敏感的单轮任务</td><td>否</td><td>多 Agent 增加轮次与等待</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <strong>默认答案：单 Agent</strong>
+        <p>
+          先把单 Agent 的上下文工程、工具设计与验证闭环做到位。只有当失败原因明确是「上下文污染」或「任务可并行」时，
+          再引入多 Agent。
+        </p>
+      </div>
+
+      <h2>2. 两种产生子 Agent 的方式：Spawn 与 Fork</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>方式</th><th>含义</th><th>优点</th><th>适用</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Spawn</strong></td>
+              <td>创建全新上下文的子 Agent，只给它任务说明与必要背景。</td>
+              <td>上下文干净、成本可控、避免污染</td>
+              <td>独立调研、并行子任务、评审</td>
+            </tr>
+            <tr>
+              <td><strong>Fork</strong></td>
+              <td>从父会话的某个历史点分叉，继承已有上下文。</td>
+              <td>保留背景、减少重复说明</td>
+              <td>基于当前进度尝试不同方案</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        Spawn 的交接模板要短而完整：目标、约束、输入位置、输出格式、完成标准。
+        Fork 则要明确「从哪个序号分叉、哪些事件保留、哪些丢弃」，否则继承的噪声会让子 Agent 更困惑。
+      </p>
+
+      <pre data-lang="text"><code>任务：调研 src/parser 目录中所有与错误处理相关的代码。
+约束：只读；不要修改文件；引用时给出路径与行号。
+输出：不超过 20 行的要点列表，每条附证据路径。
+完成标准：覆盖所有 public 函数，并指出不一致之处。</code></pre>
+
+      <h2>3. 四种协作模式</h2>
+
+      <h3>3.1 Orchestrator-Workers（最常用）</h3>
+      <div class="flow">
+        <div class="flow-node accent"><b>Orchestrator</b><span>拆任务、分派、汇总、决定是否继续。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Worker A</b><span>独立上下文，返回结构化结论。</span></div>
+        <div class="flow-node"><b>Worker B</b><span>独立上下文，返回结构化结论。</span></div>
+        <div class="flow-node"><b>Worker C</b><span>独立上下文，返回结构化结论。</span></div>
+      </div>
+      <p class="small">适合：代码库分区审查、多文件调研、批量改造。关键是每个 Worker 的输入输出契约要稳定。</p>
+
+      <h3>3.2 Pipeline（流水线）</h3>
+      <div class="flow">
+        <div class="flow-node"><b>Researcher</b><span>收集材料。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>Writer</b><span>产出初稿。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Reviewer</b><span>按标准审查。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>Editor</b><span>修订并交付。</span></div>
+      </div>
+      <p class="small">适合：步骤明确、有自然阶段边界的任务。容易观测，但上游错误会传到下游，需要阶段验收。</p>
+
+      <h3>3.3 Debate / Evaluator（多视角）</h3>
+      <p>
+        让两个或多个 Agent 从不同立场分析，再由评审者汇总；或一个生成、一个评估，循环改进。
+        适合有明确评价标准、且单次生成容易遗漏的决策问题。
+      </p>
+      <p class="small">代价是 Token 成倍增加，且「多视角」不保证更正确；要有可验证的裁决标准。</p>
+
+      <h3>3.4 Swarm / Handoff（交接）</h3>
+      <p>
+        请求在不同角色 Agent 之间转交，例如路由器先分类，再交给售前、售后或人工。
+        它更像「专业化路由」，而不是「多个 Agent 同时协作」。
+      </p>
+      <p class="small">适合客服、工单、多业务入口。交接要带完整上下文摘要与当前状态。</p>
+
+      <h2>4. 通信与共享状态</h2>
+      <p>子 Agent 之间如何交换信息，决定了系统的复杂度。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>方式</th><th>说明</th><th>优点</th><th>风险</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>返回值</td><td>子 Agent 只回传结构化结果</td><td>简单、可控、上下文干净</td><td>信息压缩有损</td></tr>
+            <tr><td>共享文件</td><td>通过工作区文件交换产物</td><td>可审查、可版本化</td><td>并发写冲突、缺少事务</td></tr>
+            <tr><td>消息传递</td><td>Agent 之间发消息/事件</td><td>灵活、可异步</td><td>顺序与一致性难保证</td></tr>
+            <tr><td>共享数据库</td><td>通过结构化存储协调</td><td>强一致、可查询</td><td>Schema 与争用管理</td></tr>
+            <tr><td>协议（A2A 等）</td><td>跨进程/跨厂商 Agent 通信</td><td>互操作、可组合</td><td>信任、鉴权与版本兼容</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout danger">
+        <strong>共享文件系统的并发问题</strong>
+        <p>
+          多个子 Agent 同时修改同一工作区时，缺少事务与锁会导致覆盖、半成品与冲突。
+          常见缓解：按目录分区、每个 Worker 独立 worktree/分支、写操作串行化、最后由编排者合并并验证。
+        </p>
+      </div>
+
+      <h2>5. 成本与可靠性</h2>
+      <p>
+        多 Agent 的成本通常是单 Agent 的 3～10 倍，原因是每个子 Agent 都要重复系统提示词、工具定义与部分背景，
+        并且多了协调轮次。更隐蔽的问题是可靠性复利：
+      </p>
+      <ul>
+        <li>假设每个子任务的成功率是 95%，5 个必须全部成功的子任务，整体只剩约 77%（0.95⁵）。</li>
+        <li>如果编排者还需要正确汇总，端到端成功率会进一步下降。</li>
+        <li>并行可以减少延迟，但不能减少失败概率；反而会放大「部分成功」的合并难题。</li>
+      </ul>
+
+      <div class="callout info">
+        <strong>设计原则</strong>
+        <p>
+          让子任务<strong>可独立验证</strong>、<strong>可失败重试</strong>、<strong>结果可合并</strong>。
+          宁可让一个子 Agent 失败后重跑，也不要让错误结论静默进入汇总。
+        </p>
+      </div>
+
+      <h2>6. 编排的工程细节</h2>
+      <div class="cards">
+        <div class="card"><h3>停止条件</h3><p>总步数、总预算、单子任务超时、无进展检测。缺一不可。</p></div>
+        <div class="card"><h3>结果契约</h3><p>统一的结构化返回：结论、证据、置信度、未解决问题。</p></div>
+        <div class="card"><h3>去重与合并</h3><p>多个 Worker 可能返回重叠内容，需要按证据路径去重。</p></div>
+        <div class="card"><h3>失败隔离</h3><p>一个 Worker 失败不应拖垮整个任务；记录并决定重试或降级。</p></div>
+        <div class="card"><h3>可观测</h3><p>每个子 Agent 一条独立 Trace，父 Trace 记录分派与汇总。</p></div>
+        <div class="card"><h3>权限最小化</h3><p>调研 Worker 只读，编辑 Worker 才能写；不要给所有子 Agent 全量工具。</p></div>
+      </div>
+
+      <h2>7. 什么时候该退回单 Agent</h2>
+      <ul>
+        <li>子任务之间频繁需要对方的最新状态。</li>
+        <li>合并结果的成本已经超过直接做任务。</li>
+        <li>调试时无法判断错误来自哪个 Agent。</li>
+        <li>Token 成本增长显著但成功率没有提升。</li>
+        <li>交接摘要总是丢关键信息，子 Agent 反复问同样的问题。</li>
+      </ul>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>Spawn 与 Fork 的核心区别是什么？</li>
+          <li>多 Agent 最大的工程收益与最大风险分别是什么？</li>
+          <li>为什么「并行」不能解决可靠性问题？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. Spawn 创建全新上下文，只给必要背景，适合隔离；Fork 从父会话历史分叉，继承已有上下文，适合基于当前进度探索。<br>
+            2. 收益是上下文隔离（以及并行/专业化）；风险是成本、调试复杂度、状态一致性与交接损耗。<br>
+            3. 并行只缩短墙钟时间，不降低每个子任务的失败概率；多个子任务都成功才算整体成功，可靠性反而会复利衰减。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>默认单 Agent；只有上下文隔离或并行确有收益时才拆分。</li>
+          <li>Spawn 用于干净隔离，Fork 用于继承上下文的分支探索。</li>
+          <li>四种模式：Orchestrator-Workers、Pipeline、Debate、Handoff。</li>
+          <li>共享文件系统需要分区、锁或独立 worktree，避免并发写冲突。</li>
+          <li>多 Agent 成本 3～10 倍，可靠性会复利衰减，必须有停止条件与结果契约。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

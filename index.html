@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent 学习手册 · 从程序员到 Agent 工程师</title>
+<meta name="description" content="面向程序员的 Agent 开发完整学习体系：Agent 基础、Harness 工程、DeepSeek Harness 源码、开发集成与生产化。">
+<link rel="stylesheet" href="assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="" data-page="index.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="hero">
+        <div class="eyebrow">Agent Engineering · 2026</div>
+        <h1>从程序员到<br><span class="grad">Agent 工程师</span></h1>
+        <p class="hero-lede">
+          一套按「认知 → 原理 → 源码 → 实现 → 集成 → 生产」组织的完整学习体系。
+          不教你背 API，而是帮你建立一套能解释、能复现、能落地的 Agent 心智模型。
+        </p>
+
+        <div class="formula" aria-label="Agent 等于模型加 Harness">
+          <span class="token blue">Agent</span>
+          <span class="plus">=</span>
+          <span class="token">Model</span>
+          <span class="plus">+</span>
+          <span class="token green">Harness</span>
+        </div>
+        <p class="small" style="margin-top:4px">
+          模型提供智能，Harness 提供可靠执行。2026 年，前沿模型在编程基准上的差距已缩小到约 5 个百分点，
+          真正的工程差异来自 Harness。
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn primary" href="01-foundations/01-what-is-agent.html">从第一篇开始</a>
+          <a class="btn" href="03-deepseek-harness/01-overview.html">直达 DeepSeek Harness</a>
+          <a class="btn ghost" href="05-advanced/01-projects.html">查看 12 周路线</a>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat"><b>5</b><span>学习模块</span></div>
+          <div class="stat"><b>19</b><span>核心页面</span></div>
+          <div class="stat"><b>1</b><span>可运行 Mini Harness</span></div>
+          <div class="stat"><b>12</b><span>周推荐节奏</span></div>
+        </div>
+      </header>
+
+      <div class="progress-panel" aria-label="学习进度">
+        <div class="row">
+          <b>我的学习进度</b>
+          <span data-progress-text>已完成 0 / 19 页</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-label="教程完成度">
+          <div class="progress-fill" data-progress-fill></div>
+        </div>
+        <p class="small" style="margin:10px 0 0">
+          进度保存在浏览器本地。读到页面底部可点击「标记本页为已完成」，也可以随时更改。
+        </p>
+      </div>
+
+      <div class="callout info">
+        <strong>这套教程适合谁</strong>
+        <p>
+          会写代码、但没系统做过 Agent 的工程师。你会写 Python / TypeScript，理解 HTTP、进程、文件系统，
+          但不确定「Agent 到底是怎么跑起来的」「Harness 是什么」「怎样把 Agent 接进真实项目」。
+          学完后，你应该能独立设计、实现、评测一个可上生产边界的 Agent 系统。
+        </p>
+      </div>
+
+      <div class="section-head">
+        <h2>它是怎么组织的</h2>
+        <p>五个模块层层递进，每一页都可以独立阅读，但按顺序学效果最好。</p>
+      </div>
+
+      <div class="timeline">
+        <div class="timeline-item">
+          <b>01 · Agent 基础</b>
+          <span>建立心智模型：Agent 是什么、模型能做什么不能做什么、常见架构模式。</span>
+        </div>
+        <div class="timeline-item">
+          <b>02 · Harness 工程</b>
+          <span>拆开运行时：上下文、工具、权限、沙箱、记忆、多 Agent、评测。这是整套教程的核心。</span>
+        </div>
+        <div class="timeline-item">
+          <b>03 · DeepSeek Harness</b>
+          <span>读一个真实工业级实现：Cordis 插件树、事件溯源会话、可替换 Agent Loop 与源码阅读方法。</span>
+        </div>
+        <div class="timeline-item">
+          <b>04 · 开发与集成</b>
+          <span>从零写 Mini Harness，理解框架选型与协议，把 Agent 接进系统并推上生产。</span>
+        </div>
+        <div class="timeline-item">
+          <b>05 · 进阶</b>
+          <span>用五个项目固化能力，配合论文、资料与术语表持续深入。</span>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <h2>课程目录</h2>
+        <p>共 19 个内容页面。卡片的「已读 / 已完成」状态会随学习自动更新。</p>
+      </div>
+
+      <div id="course-directory"></div>
+
+      <div class="section-head">
+        <h2>建议的使用方法</h2>
+        <p>不要把它当小说从头看到尾，也不要只收藏不练。按下面的方式学，吸收率最高。</p>
+      </div>
+
+      <div class="howto">
+        <div class="step">
+          <b><span class="n">1</span>先建立地图</b>
+          <p>用 1 小时读完 01 基础篇三页，合上书后能用自己的话解释 Agent 与 Harness 的区别。</p>
+        </div>
+        <div class="step">
+          <b><span class="n">2</span>再拆运行时</b>
+          <p>精读 02 Harness 篇，每读完一页，试着画出这一子系统的输入、输出与失败模式。</p>
+        </div>
+        <div class="step">
+          <b><span class="n">3</span>读真实源码</b>
+          <p>打开 DSH 仓库，按 03 的八步路线对照阅读。不要试图一次读完，沿一条消息的完整路径走一遍即可。</p>
+        </div>
+        <div class="step">
+          <b><span class="n">4</span>动手实现</b>
+          <p>跟着 04 写出 Mini Harness，再给它加一个自己的工具。能跑通，比看懂更重要。</p>
+        </div>
+        <div class="step">
+          <b><span class="n">5</span>接进项目</b>
+          <p>选一个真实的小场景做集成，补齐权限、审计、评测与成本控制，再谈规模化。</p>
+        </div>
+        <div class="step">
+          <b><span class="n">6</span>持续迭代</b>
+          <p>用 05 的项目与资料保持手感。Agent 领域变化很快，方法论比具体 API 更长寿。</p>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        <strong>关于版本与准确性</strong>
+        <p>
+          DeepSeek Harness 相关章节基于 2026 年 12 月可公开获取的资料整理，该项目仍处于 Developer Preview，
+          包名、配置格式与接口可能随版本变化。页面中已标注「版本敏感」的信息，请以仓库 README、
+          <code>--dump-config</code> 输出和实际源码为准。教程中的数字（如基准排名、用户量）来自公开报道，
+          仅用于说明趋势，不作为严格事实引用。
+        </p>
+      </div>
+
+      <div class="callout tip">
+        <strong>配套源码</strong>
+        <p>
+          「从零写 Mini Harness」页面内嵌了一份 200 多行、可直接运行的单文件 Python 实现；
+          「DSH 跑起来与写插件」页面提供本地运行命令与插件骨架。建议边读边在本地跑。
+        </p>
+      </div>
+
+      <footer class="site-footer">
+        <p>
+          Agent 学习手册 · 内容以教学为目的，示例代码请在隔离环境中运行。
+          主要参考：DeepSeek Harness 官方仓库与文档、Harness Engineering 相关公开研究、
+          Anthropic / OpenAI / LangChain 等公开工程文档。
+        </p>
+        <p><a href="05-advanced/02-resources.html">查看完整资料与术语表 →</a></p>
+      </footer>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="assets/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepSeek Harness 概览 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="03-deepseek-harness/01-overview.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">03 · DeepSeek Harness</div>
+        <h1>DeepSeek Harness 概览</h1>
+        <p class="lede">
+          DeepSeek Harness（命令 <code>dsh</code>）是 DeepSeek 在 2026 年 8 月开源的 MIT 许可 Agent 运行时。
+          它的口号是「Agent = Model + Harness，一切皆插件」。这一页先建立整体印象，后三页再拆架构与源码。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 15 分钟</span>
+          <span>前置：Harness 总览</span>
+          <span>难度：中级</span>
+        </div>
+      </header>
+
+      <div class="callout warn">
+        <strong>版本敏感提示</strong>
+        <p>
+          本章基于 2026 年 12 月可公开获取的资料整理。DSH 仍处于 Developer Preview，包名、目录、配置格式与接口可能随版本变化。
+          请以官方仓库 README、<code>--dump-config</code> 输出与实际源码为准。文中数量类信息（包数、工具数、用户量）来自不同时间点的公开资料，仅用于建立规模感。
+        </p>
+      </div>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>说清 DSH 是什么、不是什么，以及它在 Agent 技术栈中的位置。</li>
+          <li>知道如何用一条命令跑起来，以及 web / tui / headless 三种入口。</li>
+          <li>了解 Standard、PTC/Code、Minimal、Creator 四种模式的区别。</li>
+          <li>理解「一切皆插件」与「可重建的会话」这两个核心设计。</li>
+        </ul>
+      </div>
+
+      <h2>1. DSH 是什么</h2>
+      <p>
+        按照 DeepSeek 的定位，Harness 是围绕模型的基础设施：把模型、提示词、会话、工具、权限、工作区、
+        子 Agent、UI 与无头入口装配成一个可运行整体。DSH 开源的不是模型权重，也不是一个成品聊天客户端，
+        而是<strong>运行时与插件生态</strong>。
+      </p>
+
+      <div class="cards">
+        <div class="card">
+          <h3>它是</h3>
+          <p>MIT 许可的 Agent Runtime / Harness；TypeScript monorepo；基于 Cordis 的插件树；可命令行、Web、Headless、ACP 运行。</p>
+        </div>
+        <div class="card">
+          <h3>它不是</h3>
+          <p>不是模型，不是推理服务，不是只服务 DeepSeek 模型的封闭客户端，也不是一套固定的 LangGraph 式工作流 SDK。</p>
+        </div>
+        <div class="card">
+          <h3>适合用来学什么</h3>
+          <p>看一个真实工业级 Harness 如何拆分内核、会话、工具、权限、子 Agent 与 UI，以及如何做到「内核可替换」。</p>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong>时间线（公开报道）</strong>
+        <p>
+          2026-08-13 发布 v0.1 Developer Preview，MIT 许可；
+          发布后 24 小时内 GitHub Star 数被报道超过 7 万；
+          2026-11-02 左右推出 Creator Mode；
+          官方在 11 月公布约 154 万日活、548 万月活（均为公开报道数字）。
+          项目迭代很快，并明确提示存在兼容性破坏性变更。
+        </p>
+      </div>
+
+      <h2>2. 五分钟跑起来</h2>
+      <p>最省事的方式是直接用 npm 包启动 Web UI：</p>
+      <pre data-lang="bash"><code># 需要 Node.js 20+（以仓库要求为准）
+npx @deepseek-ai/dsh web
+
+# 默认在浏览器打开 http://127.0.0.1:3080
+# 默认工作区为当前目录</code></pre>
+
+      <p>从源码构建：</p>
+      <pre data-lang="bash"><code>git clone https://github.com/deepseek-ai/deepseek-harness.git
+cd deepseek-harness
+pnpm install
+pnpm run build
+
+# 启动 Web profile
+pnpm dsh web
+
+# 其他入口
+pnpm dsh --profile tui
+pnpm dsh --profile headless "总结这个工作区的结构"
+pnpm run demo:acp        # ACP 服务器示例</code></pre>
+
+      <div class="callout warn">
+        <strong>先隔离再运行</strong>
+        <p>
+          Agent 会读写工作区、执行命令。第一次运行时请在一个<strong>可丢弃的测试目录</strong>里启动，
+          不要直接指向包含敏感数据的仓库。Web 服务默认监听本地地址，但第三方分析曾指出其 Web 服务器缺少鉴权、
+          插件之间也缺少强隔离——生产使用前请自行审计当前版本。
+        </p>
+      </div>
+
+      <h2>3. 四种运行模式</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>模式</th><th>能力</th><th>适用</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Standard</strong></td>
+              <td>完整工具集与常规 Agent Loop</td>
+              <td>日常开发、通用任务</td>
+            </tr>
+            <tr>
+              <td><strong>PTC / Code</strong></td>
+              <td>模型写代码来编排多个工具调用，减少往返；只把程序输出放回上下文</td>
+              <td>批量操作、多工具组合、复杂数据处理</td>
+            </tr>
+            <tr>
+              <td><strong>Minimal</strong></td>
+              <td>只保留 Shell 与文件编辑器等最小能力</td>
+              <td>模型基准测试、纯净能力对照</td>
+            </tr>
+            <tr>
+              <td><strong>Creator</strong></td>
+              <td>检查运行时、在内存中试验 Cordis 插件、组合新模式</td>
+              <td>开发与调试 Harness 本身</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        模式本质上是「插件组合 + 配置」的不同预设，而不是写死的四套代码。
+        这正是插件化架构建模能力的体现：能力由装配决定。
+      </p>
+
+      <h2>4. 三种入口 / Profile</h2>
+      <div class="flow" aria-label="DSH 入口">
+        <div class="flow-node">
+          <b>Web</b>
+          <span>浏览器 UI，默认 127.0.0.1:3080。适合交互式使用与观察轨迹。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <b>TUI</b>
+          <span>终端界面，适合在服务器或本地终端使用。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent">
+          <b>Headless</b>
+          <span>一次性执行任务并退出，适合脚本与 CI。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green">
+          <b>ACP / SDK</b>
+          <span>作为服务被其他程序驱动，或通过 Python SDK 集成。</span>
+        </div>
+      </div>
+
+      <p>
+        Profile 是「进程级装配方案」，记录加载哪些 bundle、启用了哪些外部插件、用户 patch 是什么。
+        Bundle 是配置与挂载的发布单元。插件通过 npm 分发，因此官方有一句话：
+        <strong>插件生态就是 npm 生态</strong>。
+      </p>
+
+      <h2>5. 六个值得学习的设计</h2>
+
+      <h3>5.1 一切皆插件</h3>
+      <p>
+        模型适配器、工具、会话、Agent Loop、沙箱、UI 都是插件。插件向共享的 <code>ctx</code> 贡献服务、类型化事件与可逆副作用；
+        卸载时自动撤销。没有需要反复打补丁的「特权内核」。
+      </p>
+
+      <h3>5.2 可重建的会话</h3>
+      <p>
+        所有模型可见的活动——提示词、推理请求、工具调用与结果、子 Agent 调度、上下文注入——都记录在只追加的会话事件流中。
+        持久化、恢复、Fork、回放、遥测与 UI 都从同一份事件派生。官方说法是 <strong>runs are reconstructable</strong>。
+      </p>
+
+      <h3>5.3 工具调用的治理链</h3>
+      <p>
+        工具调用会经过 hooks、审批、权限检查、沙箱与超时控制。工作区访问限制在选定目录，敏感命令默认需要确认。
+      </p>
+
+      <h3>5.4 子 Agent 与工作流</h3>
+      <p>
+        支持 Spawn（全新上下文子 Agent）、Fork（继承已有会话）、<code>parallel()</code> / <code>pipeline()</code> 工作流脚本，
+        以及 Ralph 循环。外部 Agent（Claude Code、Codex、ACP 兼容 Agent）可以放在同一子 Agent 接口后面。
+      </p>
+
+      <h3>5.5 Code Mode</h3>
+      <p>
+        可选的 <code>run_code</code> 工具 + 生成的 TypeScript SDK，让模型用代码组合工具调用，只有程序输出回到上下文。
+        思路对应前面讲过的 Code-as-Action。
+      </p>
+
+      <h3>5.6 Creator Mode</h3>
+      <p>
+        让使用者检查运行时、在内存中试验插件、组合新模式。它把 Harness 本身也变成了可被 Agent 操作的对象，
+        是「插件化 + 自省」的极端体现。
+      </p>
+
+      <h2>6. 仓库一览</h2>
+      <p>首次接触时，先记住下面这些顶层目录即可，下一页面会详细展开：</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>路径</th><th>作用</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>apps/cli</code></td><td><code>dsh</code> 命令入口与内置配置，薄壳。</td></tr>
+            <tr><td><code>apps/web</code></td><td>浏览器应用的 Vite 壳。</td></tr>
+            <tr><td><code>packages/</code></td><td>仓库主体：核心包、能力缝、bundle、SDK 等。</td></tr>
+            <tr><td><code>vendor/</code></td><td>内嵌的 Cordis 框架源码，固定版本、可审计、可打补丁。</td></tr>
+            <tr><td><code>examples/</code></td><td>可运行的配置组合，如 headless、acp、jsonrpc。</td></tr>
+            <tr><td><code>docs/</code></td><td>architecture、subsystems、cordis-tutorial 等文档。</td></tr>
+            <tr><td><code>python/</code></td><td>Python SDK 与打包运行时。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>规模感</strong>
+        <p>
+          第三方在不同时间点清点到约 219～227 个含 <code>package.json</code> 的包；一份白皮书称其研究的版本包含 26 个能力缝、
+          52 个内置工具、44 种会话事件类型。这些数字仅用于说明规模，具体以当前仓库为准。
+        </p>
+      </div>
+
+      <h2>7. 使用 DSH 学习 Harness 的正确姿势</h2>
+      <ul>
+        <li><strong>不要从 UI 开始读。</strong> UI 是叶子；内核在 <code>packages/core</code> 与 Cordis 插件机制。</li>
+        <li><strong>沿一条用户消息走完。</strong> 从 CLI 入口到 Agent Loop，再到会话日志与工具执行，走通一条就够。</li>
+        <li><strong>先读文档再读源码。</strong> 官方 architecture / subsystems 文档能省掉大量猜测。</li>
+        <li><strong>用 <code>--dump-config</code> 看实际装配树。</strong> 配置分层比代码更容易让人迷路。</li>
+        <li><strong>带着问题读。</strong> 例如「工具权限在哪一层检查」「消息历史如何从事件投影」。</li>
+      </ul>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>DSH 是模型、框架还是运行时？为什么这个区分重要？</li>
+          <li>「一切皆插件」带来了什么好处，又带来什么风险？</li>
+          <li>为什么说会话日志是 DSH 的「唯一事实源」？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 它是运行时 / Harness。模型与推理服务是外部依赖；理解这一点才能明白它优化的是上下文、工具、权限与状态，而不是模型能力。<br>
+            2. 好处是可替换、可组合、可按需装配、生态可扩展；风险是插件质量与安全参差、缺少强隔离、配置复杂。<br>
+            3. 模型消息、UI 状态、恢复与回放都从只追加的会话事件派生，避免多份真相不一致。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>DSH 是 MIT 许可的插件化 Agent Runtime，口号是 Agent = Model + Harness。</li>
+          <li>一条命令可跑：<code>npx @deepseek-ai/dsh web</code>；源码构建用 pnpm。</li>
+          <li>四种模式、三种入口，本质都是插件组合与配置预设。</li>
+          <li>两大设计：一切皆插件、会话可重建。</li>
+          <li>它是 Developer Preview，接口会变；生产前必须自行审计。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

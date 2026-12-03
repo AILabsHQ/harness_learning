@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>从零写 Mini Harness · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="04-building/01-mini-harness.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">04 · 开发与集成</div>
+        <h1>从零写一个 Mini Harness</h1>
+        <p class="lede">
+          读懂一百篇架构文章，不如亲手跑通一个循环。这一页用 200 多行 Python 实现一个可运行的最小 Harness：
+          Agent Loop、工具调用、路径约束、Shell 审批、会话日志与上下文压缩。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 35 分钟</span>
+          <span>前置：Harness 工程篇</span>
+          <span>难度：中级</span>
+        </div>
+      </header>
+
+      <div class="callout warn">
+        <strong>教学代码，不是生产代码</strong>
+        <p>
+          这份实现刻意省略了沙箱、多租户、并发、重试、精确 Token 计数与完整权限模型。
+          它能帮你建立直觉，但不要直接用来处理不可信代码或生产数据。
+        </p>
+      </div>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>用最少的代码跑通「模型决策 → 工具执行 → 观察 → 再决策」。</li>
+          <li>设计工具 Schema、参数校验与安全路径约束。</li>
+          <li>用 JSONL 记录可回放的事件日志。</li>
+          <li>实现一个粗糙但有效的上下文压缩策略。</li>
+        </ul>
+      </div>
+
+      <h2>1. 设计目标</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>能力</th><th>最小实现</th><th>对应的 Harness 概念</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Agent Loop</td><td>有界 for 循环 + 停止条件</td><td>执行编排</td></tr>
+            <tr><td>工具系统</td><td>4 个函数 + JSON Schema</td><td>工具注册与调用</td></tr>
+            <tr><td>路径安全</td><td>resolve 后校验是否在工作区内</td><td>权限边界</td></tr>
+            <tr><td>Shell 审批</td><td>执行前人工确认 / 环境变量放行</td><td>人工介入</td></tr>
+            <tr><td>会话日志</td><td>追加写 JSONL，带序号与时间</td><td>事件溯源</td></tr>
+            <tr><td>上下文压缩</td><td>超预算时保留最近消息 + 历史摘要</td><td>上下文工程</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>2. 先看 30 行版本</h2>
+      <p>先建立直觉：Agent 的核心就是一个带工具的 while 循环。</p>
+      <pre data-lang="python"><code>import json
+from openai import OpenAI
+
+client = OpenAI(api_key="YOUR_KEY", base_url="https://api.deepseek.com")
+TOOLS = {"read_file": read_file, "list_dir": list_dir}   # 自行实现
+SCHEMAS = [tool_schema("read_file"), tool_schema("list_dir")]
+messages = [
+    {"role": "system", "content": "You are a careful coding agent."},
+    {"role": "user", "content": "总结这个工作区。"},
+]
+
+for step in range(10):
+    resp = client.chat.completions.create(
+        model="deepseek-chat", messages=messages, tools=SCHEMAS, temperature=0.2
+    )
+    msg = resp.choices[0].message
+    messages.append(msg.model_dump(exclude_none=True))
+
+    if not msg.tool_calls:
+        print(msg.content)
+        break
+
+    for call in msg.tool_calls:
+        args = json.loads(call.function.arguments or "{}")
+        result = TOOLS[call.function.name](**args)
+        messages.append({
+            "role": "tool",
+            "tool_call_id": call.id,
+            "content": str(result),
+        })</code></pre>
+
+      <p>
+        这三十行已经包含全部核心：模型请求、工具调用解析、执行、结果回填、停止条件。
+        下面把它扩展成更接近真实 Harness 的版本。
+      </p>
+
+      <h2>3. 完整实现</h2>
+      <h3>3.1 安装依赖</h3>
+      <pre data-lang="bash"><code>pip install openai
+export DEEPSEEK_API_KEY="sk-..."
+# 可选：export DEEPSEEK_BASE_URL="https://api.deepseek.com"
+# 可选：export MODEL="deepseek-chat"
+# 可选：export AUTO_APPROVE="1"   # 仅在你完全信任的测试目录中使用</code></pre>
+
+      <h3>3.2 单文件实现</h3>
+      <p>保存为 <code>mini_harness.py</code>，在任意测试目录中运行。</p>
+
+      <pre data-lang="python"><code>"""Mini Harness：一个用于学习的最小 Agent 运行时。
+
+用法:
+    python mini_harness.py "检查工作区结构并总结"
+环境变量:
+    DEEPSEEK_API_KEY   必填
+    DEEPSEEK_BASE_URL  可选，默认 https://api.deepseek.com
+    MODEL              可选，默认 deepseek-chat
+    AUTO_APPROVE       设为 1 时跳过 Shell 审批（仅限测试目录）
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from openai import OpenAI
+
+ROOT = Path.cwd().resolve()
+LOG_PATH = Path(".agent/session.jsonl")
+MAX_STEPS = 25
+CONTEXT_BUDGET = 60_000          # 粗略字符预算，生产环境应使用 Token 计数
+MODEL = os.getenv("MODEL", "deepseek-chat")
+AUTO_APPROVE = os.getenv("AUTO_APPROVE") == "1"
+
+client = OpenAI(
+    api_key=os.environ["DEEPSEEK_API_KEY"],
+    base_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+)
+
+SYSTEM = f"""你是一个谨慎的编程 Agent，工作区是 {ROOT}。
+
+规则：
+- 修改前先观察，优先小步验证。
+- 绝不访问工作区之外的路径。
+- 不要臆造文件内容或测试结果。
+- 完成后用简短中文总结：做了什么、验证了什么、还剩什么风险。
+"""
+
+# ----------------------------- 工具实现 -----------------------------
+
+def safe_path(rel: str) -> Path:
+    """把相对路径解析到工作区内；拒绝路径穿越。"""
+    path = (ROOT / rel).resolve()
+    if path != ROOT and ROOT not in path.parents:
+        raise ValueError(f"path escapes workspace: {rel}")
+    return path
+
+
+def read_file(path: str) -> str:
+    p = safe_path(path)
+    text = p.read_text(encoding="utf-8")
+    return text[:20_000] + ("\n...[truncated]" if len(text) > 20_000 else "")
+
+
+def write_file(path: str, content: str) -> str:
+    p = safe_path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content, encoding="utf-8")
+    return f"wrote {len(content)} chars to {path}"
+
+
+def list_dir(path: str = ".") -> str:
+    p = safe_path(path)
+    items = sorted(p.iterdir(), key=lambda x: (x.is_file(), x.name))
+    lines = [f"{'d' if i.is_dir() else 'f'} {i.name}" for i in items[:200]]
+    return "\n".join(lines) or "(empty)"
+
+
+def run_shell(cmd: str) -> str:
+    if not AUTO_APPROVE:
+        print(f"\n[审批] 即将执行: {cmd}")
+        if input("允许? [y/N] ").strip().lower() != "y":
+            return "DENIED by user"
+    proc = subprocess.run(
+        cmd, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=60
+    )
+    out = (proc.stdout + proc.stderr).strip()
+    return (out[-8_000:] or f"exit code {proc.returncode}")
+
+
+TOOLS = {
+    "read_file": read_file,
+    "write_file": write_file,
+    "list_dir": list_dir,
+    "run_shell": run_shell,
+}
+
+SCHEMAS = [
+    {"type": "function", "function": {
+        "name": "read_file",
+        "description": "读取工作区内的 UTF-8 文本文件，返回最多 20000 字符。",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "相对工作区的路径"}},
+            "required": ["path"], "additionalProperties": False},
+    }},
+    {"type": "function", "function": {
+        "name": "write_file",
+        "description": "写入工作区内的文本文件，会创建父目录。",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}, "content": {"type": "string"}},
+            "required": ["path", "content"], "additionalProperties": False},
+    }},
+    {"type": "function", "function": {
+        "name": "list_dir",
+        "description": "列出工作区内某个目录的条目。",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "默认当前目录"}},
+            "required": [], "additionalProperties": False},
+    }},
+    {"type": "function", "function": {
+        "name": "run_shell",
+        "description": "在工作区执行 Shell 命令；需要人工审批，超时 60 秒。",
+        "parameters": {"type": "object", "properties": {
+            "cmd": {"type": "string"}},
+            "required": ["cmd"], "additionalProperties": False},
+    }},
+]
+
+# ----------------------------- 会话日志 -----------------------------
+
+LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+_seq = 0
+
+
+def log_event(kind: str, data: dict) -> None:
+    global _seq
+    _seq += 1
+    event = {
+        "seq": _seq,
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "type": kind,
+        "data": data,
+    }
+    with LOG_PATH.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+
+# ----------------------------- 上下文压缩 -----------------------------
+
+def context_size(messages: list) -> int:
+    return sum(
+        len(str(m.get("content") or "")) + len(str(m.get("tool_calls") or ""))
+        for m in messages
+    )
+
+
+def compact(messages: list) -> list:
+    """超预算时：保留 system + 最近一段安全消息，其余压成摘要。"""
+    if context_size(messages) &lt;= CONTEXT_BUDGET:
+        return messages
+
+    tail = messages[-8:]
+    # 确保 tail 从 user 或无 tool_calls 的 assistant 开始，
+    # 避免留下没有配对 assistant 的 tool 消息。
+    while tail:
+        role = tail[0].get("role")
+        if role == "tool":
+            tail = tail[1:]
+        elif role == "assistant" and tail[0].get("tool_calls"):
+            tail = tail[1:]
+            while tail and tail[0].get("role") == "tool":
+                tail = tail[1:]
+        else:
+            break
+
+    cut = len(messages) - len(tail)
+    notes = []
+    for m in messages[1:cut]:
+        role = m.get("role")
+        if role == "tool":
+            notes.append(f"- tool 结果: {str(m.get('content', ''))[:200]}")
+        elif role == "assistant" and m.get("content"):
+            notes.append(f"- assistant: {str(m['content'])[:200]}")
+
+    summary = {
+        "role": "user",
+        "content": "[已压缩的历史]\n" + "\n".join(notes[-20:]),
+    }
+    return [messages[0], summary] + tail
+
+
+# ----------------------------- 主循环 -----------------------------
+
+def assistant_message(msg) -> dict:
+    out = {"role": "assistant", "content": msg.content}
+    if msg.tool_calls:
+        out["tool_calls"] = [
+            {
+                "id": c.id,
+                "type": "function",
+                "function": {
+                    "name": c.function.name,
+                    "arguments": c.function.arguments,
+                },
+            }
+            for c in msg.tool_calls
+        ]
+    return out
+
+
+def main() -> None:
+    task = " ".join(sys.argv[1:]) or "检查这个工作区并总结其结构。"
+    messages = [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": task},
+    ]
+    log_event("session/start", {"task": task, "root": str(ROOT)})
+
+    for step in range(1, MAX_STEPS + 1):
+        messages = compact(messages)
+        log_event("llm/request", {
+            "step": step,
+            "messages": len(messages),
+            "chars": context_size(messages),
+        })
+
+        resp = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            tools=SCHEMAS,
+            temperature=0.2,
+        )
+        msg = resp.choices[0].message
+        messages.append(assistant_message(msg))
+        log_event("llm/response", {
+            "step": step,
+            "content": msg.content or "",
+            "tool_calls": len(msg.tool_calls or []),
+        })
+
+        if not msg.tool_calls:
+            print("\n" + (msg.content or "(no content)"))
+            log_event("session/end", {"step": step, "answer": msg.content or ""})
+            return
+
+        for call in msg.tool_calls:
+            name = call.function.name
+            try:
+                args = json.loads(call.function.arguments or "{}")
+                if name not in TOOLS:
+                    raise ValueError(f"unknown tool: {name}")
+                result = TOOLS[name](**args)
+            except Exception as exc:
+                result = f"ERROR: {type(exc).__name__}: {exc}"
+
+            text = str(result)
+            log_event("tool/result", {
+                "step": step, "name": name, "result": text[:1000],
+            })
+            print(f"[step {step}] {name} -&gt; {text[:160]}")
+            messages.append({
+                "role": "tool",
+                "tool_call_id": call.id,
+                "content": text[:8_000],
+            })
+
+    print("达到最大步数，仍未得到最终答复。")
+    log_event("session/max-steps", {"steps": MAX_STEPS})
+
+
+if __name__ == "__main__":
+    if not os.getenv("DEEPSEEK_API_KEY"):
+        sys.exit("请先设置 DEEPSEEK_API_KEY")
+    main()</code></pre>
+
+      <h2>4. 运行与观察</h2>
+      <pre data-lang="bash"><code>mkdir demo && cd demo
+printf 'hello\nworld\n' &gt; a.txt
+python ../mini_harness.py "列出工作区文件，读取 a.txt，告诉我它有几行"
+
+# 另一个终端观察事件日志
+tail -f .agent/session.jsonl</code></pre>
+
+      <p>一个可能的执行轨迹：</p>
+      <div class="flow">
+        <div class="flow-node"><b>list_dir</b><span>看到 a.txt</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>read_file</b><span>读取内容</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>模型推理</b><span>数行数</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>最终答复</b><span>「a.txt 有 2 行」</span></div>
+      </div>
+
+      <h2>5. 逐块讲解</h2>
+
+      <h3>5.1 安全路径</h3>
+      <p>
+        <code>safe_path</code> 先 <code>resolve()</code>（展开 <code>..</code> 与符号链接），再判断结果是否位于工作区内。
+        这是最小权限的第一道门。生产环境还应防御 TOCTOU（检查后替换）、符号链接竞态与大小写不敏感文件系统等问题。
+      </p>
+
+      <h3>5.2 工具 Schema</h3>
+      <p>
+        每个工具都有清晰的描述、必填项与 <code>additionalProperties: false</code>。
+        描述里写清边界（只读、截断、审批、超时），能显著降低误用。
+      </p>
+
+      <h3>5.3 Shell 审批</h3>
+      <p>
+        <code>run_shell</code> 在非 <code>AUTO_APPROVE</code> 模式下会暂停并等待人工确认。
+        这是最粗糙的 HITL（Human-in-the-loop），但已经能防止大部分误操作。
+        生产系统应把审批升级为异步工作流，并展示完整命令、影响范围与回滚方式。
+      </p>
+
+      <h3>5.4 事件日志</h3>
+      <p>
+        每次请求、响应与工具结果都追加到 JSONL。它不完整（没有记录完整模型输入），
+        但足以回放关键决策。改进方向：记录上下文快照引用、权限判定、耗时与 Token 用量。
+      </p>
+
+      <h3>5.5 上下文压缩</h3>
+      <p>
+        这里用字符数做预算代理，保留 system + 最近一段安全边界之后的消息，其余压成摘要。
+        它很粗糙，但展示了两个关键原则：<strong>预算触发</strong>与<strong>保留最近状态</strong>。
+        生产环境应使用 Token 计数、分层摘要，并确保不切断 assistant/tool 消息的配对关系。
+      </p>
+
+      <div class="callout warn">
+        <strong>压缩的实现陷阱</strong>
+        <p>
+          如果截断后留下的第一条消息是 <code>tool</code>，而缺少对应的 assistant tool_calls，
+          多数模型 API 会报错。生产实现要保证消息序列合法，或使用「重建上下文」而不是简单切片。
+          本示例通过向前寻找安全边界（user，或没有 tool_calls 的 assistant）来规避这个问题。
+        </p>
+      </div>
+
+      <h2>6. 从 Mini 到生产</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>维度</th><th>Mini Harness</th><th>生产需要补的</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>沙箱</td><td>路径校验 + 人工审批</td><td>容器/microVM、网络出口控制、资源限额</td></tr>
+            <tr><td>权限</td><td>工作区边界</td><td>角色、租户、工具白名单、审批流、密钥代理</td></tr>
+            <tr><td>状态</td><td>JSONL 事件</td><td>事件溯源、投影、checkpoint、Fork/Resume</td></tr>
+            <tr><td>上下文</td><td>字符预算 + 简单摘要</td><td>Token 计数、分层压缩、卸载、检索、缓存</td></tr>
+            <tr><td>工具</td><td>4 个本地函数</td><td>MCP、超时、重试、结果契约、审计</td></tr>
+            <tr><td>观测</td><td>JSONL + print</td><td>Trace、指标、评测集、回放 UI</td></tr>
+            <tr><td>可靠性</td><td>无重试</td><td>幂等、重试、熔断、预算、降级</td></tr>
+            <tr><td>多 Agent</td><td>无</td><td>Spawn/Fork、并行工作流、合并策略</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>7. 练习</h2>
+      <ol>
+        <li>增加 <code>search</code> 工具：按正则搜索文件内容，限制返回条数。</li>
+        <li>给 <code>write_file</code> 增加「写入前备份到 <code>.agent/backup/</code>」。</li>
+        <li>实现编辑前 diff 审批：展示 unified diff，确认后才落盘。</li>
+        <li>把 JSONL 日志改成支持 <code>--resume</code>：从最后一条 user 消息继续。</li>
+        <li>加入一个结果验证步骤：任务完成后自动运行 <code>pytest</code>，把结果反馈给模型。</li>
+        <li>把工具执行迁移到子进程或容器中，观察安全边界的变化。</li>
+      </ol>
+
+      <h2>8. 安全提醒</h2>
+      <ul>
+        <li><code>subprocess.run(shell=True)</code> 可执行任意命令，仅限隔离环境使用。</li>
+        <li>不要在包含密钥、客户数据或生产配置的目录中运行。</li>
+        <li>模型输出可能包含提示注入内容；工具结果应视为不可信数据。</li>
+        <li>API Key 用环境变量注入，避免写入工作区或被日志记录。</li>
+      </ul>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么压缩上下文时要避免切断 assistant tool_calls 与 tool 结果的配对？</li>
+          <li>这个 Mini Harness 的权限边界在哪里？它防不住什么？</li>
+          <li>如果要让它可恢复，日志还缺哪些信息？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 多数模型 API 要求 tool 消息紧跟对应的 assistant tool_calls；切断配对会导致请求非法或语义错误。<br>
+            2. 边界是工作区路径与 Shell 人工审批；防不住提示注入、Shell 命令本身的破坏、资源耗尽与符号链接竞态，也没有网络隔离。<br>
+            3. 完整的模型输入快照、权限判定、耗时与 Token、会话版本、checkpoint 与任务状态；还需要投影与 Fork 语义。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>Agent Loop 本质是有界循环 + 工具调用 + 结果回填。</li>
+          <li>工具设计要同时考虑模型可用性与人类可控性。</li>
+          <li>路径校验与 Shell 审批是最小可行的安全边界。</li>
+          <li>JSONL 事件日志让决策可回放；压缩要保证消息序列合法。</li>
+          <li>从 Mini 到生产，补的是沙箱、权限、状态、观测与可靠性。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

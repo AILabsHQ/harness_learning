@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>插件化架构 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="03-deepseek-harness/02-architecture.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">03 · DeepSeek Harness</div>
+        <h1>插件化架构</h1>
+        <p class="lede">
+          DSH 的核心不是某个 Agent 类，而是一棵由 Cordis 驱动的插件树：服务、类型化事件与可逆副作用挂在共享上下文上。
+          这一页把仓库地图、核心包、配置分层与事件模型一次讲清。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 28 分钟</span>
+          <span>前置：DSH 概览、Harness 工程篇</span>
+          <span>难度：中级 → 进阶</span>
+        </div>
+      </header>
+
+      <div class="callout warn">
+        <strong>版本敏感提示</strong>
+        <p>
+          下文中的包名、路径与模块划分来自 2026 年公开的仓库分析与官方文档，可能随版本变化。
+          学习时请以当前仓库 <code>packages/</code> 目录与官方 <code>docs/</code> 为准。
+        </p>
+      </div>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>画出 DSH 的插件树与依赖方向。</li>
+          <li>理解 Cordis 中「服务、事件、可逆副作用」三件事。</li>
+          <li>分清 Profile、Bundle、Preset、Patch 四层配置。</li>
+          <li>理解会话事件、实时控制事件、能力策略事件三个事件域。</li>
+        </ul>
+      </div>
+
+      <h2>1. 一张架构图</h2>
+      <p>
+        从外到内：入口壳 → 启动与 bundle → 核心包 → 能力缝 → 基础设施。所有层都挂在同一个 Cordis 上下文上。
+      </p>
+
+      <div class="figure">
+        <svg viewBox="0 0 900 560" role="img" aria-label="DeepSeek Harness 插件化架构">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"></path>
+            </marker>
+          </defs>
+
+          <text x="24" y="28" class="svg-label" font-weight="700">DSH 分层架构（示意）</text>
+
+          <!-- 入口层 -->
+          <rect x="24" y="44" width="852" height="64" rx="10" class="svg-box"></rect>
+          <text x="40" y="70" class="svg-label" font-weight="700">入口层</text>
+          <text x="40" y="90" class="svg-sub">apps/cli · apps/web · TUI · headless · ACP · Python SDK</text>
+
+          <!-- 启动/装配 -->
+          <rect x="24" y="122" width="852" height="72" rx="10" class="svg-box-accent"></rect>
+          <text x="40" y="148" class="svg-label" font-weight="700">启动与装配</text>
+          <text x="40" y="168" class="svg-sub">packages/boot/app-boot · Profile 解析 · Bundle 叠加 · Patch 合并</text>
+          <text x="40" y="184" class="svg-sub">packages/bundle/base · web-app · headless</text>
+
+          <!-- 核心脊柱 -->
+          <rect x="24" y="208" width="500" height="150" rx="10" class="svg-box-green"></rect>
+          <text x="40" y="234" class="svg-label" font-weight="700">核心脊柱 packages/core</text>
+          <rect x="40" y="248" width="145" height="44" rx="6" class="svg-box"></rect>
+          <text x="50" y="266" class="svg-label">agent</text>
+          <text x="50" y="282" class="svg-sub">ctx.agents</text>
+          <rect x="195" y="248" width="145" height="44" rx="6" class="svg-box"></rect>
+          <text x="205" y="266" class="svg-label">agent-loop</text>
+          <text x="205" y="282" class="svg-sub">ctx.agentLoop</text>
+          <rect x="350" y="248" width="150" height="44" rx="6" class="svg-box"></rect>
+          <text x="360" y="266" class="svg-label">session</text>
+          <text x="360" y="282" class="svg-sub">ctx.sessions</text>
+          <rect x="40" y="302" width="145" height="44" rx="6" class="svg-box"></rect>
+          <text x="50" y="320" class="svg-label">tools</text>
+          <text x="50" y="336" class="svg-sub">ctx.tools</text>
+          <rect x="195" y="302" width="145" height="44" rx="6" class="svg-box"></rect>
+          <text x="205" y="320" class="svg-label">system-prompt</text>
+          <text x="205" y="336" class="svg-sub">ctx.systemPrompt</text>
+          <rect x="350" y="302" width="150" height="44" rx="6" class="svg-box"></rect>
+          <text x="360" y="320" class="svg-label">scope</text>
+          <text x="360" y="336" class="svg-sub">作用域原语</text>
+
+          <!-- 能力缝 -->
+          <rect x="540" y="208" width="336" height="150" rx="10" class="svg-box"></rect>
+          <text x="556" y="234" class="svg-label" font-weight="700">能力缝（接口 + 实现 + 工具）</text>
+          <text x="556" y="258" class="svg-sub">llm · fs · shell · subprocess</text>
+          <text x="556" y="278" class="svg-sub">sandbox · web · subagent · skill</text>
+          <text x="556" y="298" class="svg-sub">mcp · workflow · compaction</text>
+          <text x="556" y="318" class="svg-sub">terminal · lsp · hooks</text>
+          <text x="556" y="342" class="svg-sub">可按配置替换实现</text>
+
+          <!-- Cordis -->
+          <rect x="24" y="374" width="852" height="76" rx="10" class="svg-box-accent"></rect>
+          <text x="40" y="400" class="svg-label" font-weight="700">Cordis（vendor/ 内嵌）</text>
+          <text x="40" y="420" class="svg-sub">共享 ctx · Service 容器 · 插件注册 · inject 依赖 · Fiber/effect 可逆注册 · 事件派发</text>
+          <text x="40" y="438" class="svg-sub">没有特权内核；注册必须可随卸载撤销，支持热更新</text>
+
+          <!-- 基础设施 -->
+          <rect x="24" y="466" width="852" height="70" rx="10" class="svg-box"></rect>
+          <text x="40" y="492" class="svg-label" font-weight="700">基础设施与客户端</text>
+          <text x="40" y="512" class="svg-sub">模型网关 · 会话存储 · 工作区 / 沙箱 · Trace · packages/client 浏览器 UI 模块</text>
+          <text x="40" y="528" class="svg-sub">所有模型可见活动写入 append-only SessionEvent，恢复 / Fork / 回放共享同一事件流</text>
+
+          <!-- 箭头 -->
+          <line x1="450" y1="108" x2="450" y2="122" class="svg-arrow"></line>
+          <line x1="450" y1="194" x2="450" y2="208" class="svg-arrow"></line>
+          <line x1="450" y1="358" x2="450" y2="374" class="svg-arrow"></line>
+          <line x1="450" y1="450" x2="450" y2="466" class="svg-arrow"></line>
+        </svg>
+        <figcaption>DSH 的分层与依赖方向：入口依赖装配，装配挂载核心与能力，全部运行在 Cordis 上下文之上。</figcaption>
+      </div>
+
+      <h2>2. 仓库地图</h2>
+      <p>DSH 是一个 TypeScript monorepo（pnpm workspace），npm scope 为 <code>@deepseek-ai/dsh-*</code>。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>路径</th><th>职责</th><th>阅读优先级</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>apps/cli</code></td><td><code>dsh</code> 命令入口、内置配置，薄壳</td><td>中</td></tr>
+            <tr><td><code>apps/web</code></td><td>浏览器应用的 Vite 壳</td><td>低（最后看）</td></tr>
+            <tr><td><code>packages/boot/app-boot</code></td><td>Profile 解析、Bundle 叠加、启动流程</td><td>高</td></tr>
+            <tr><td><code>packages/bundle/{base,web-app,headless}</code></td><td>默认发行能力 / Web profile / 无服务器入口</td><td>高</td></tr>
+            <tr><td><code>packages/core/*</code></td><td>会话、系统提示词、工具、Agent、Agent Loop、作用域</td><td>最高</td></tr>
+            <tr><td><code>packages/*</code> 能力缝</td><td>llm、fs、shell、sandbox、subagent、skill、mcp 等</td><td>高</td></tr>
+            <tr><td><code>vendor/</code></td><td>内嵌 Cordis 源码，固定版本</td><td>高（先读原语）</td></tr>
+            <tr><td><code>examples/</code></td><td>可运行配置组合，如 headless / acp / jsonrpc</td><td>中</td></tr>
+            <tr><td><code>docs/</code></td><td>architecture、subsystems、cordis-tutorial</td><td>最高（先读文档）</td></tr>
+            <tr><td><code>python/</code></td><td>Python SDK 与打包运行时</td><td>低（集成时看）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>3. Cordis：为什么可以「一切皆插件」</h2>
+      <p>
+        Cordis 是一个轻量的插件 / 服务框架（DSH 将其完整 fork 进 <code>vendor/</code> 并固定版本）。
+        插件向共享的 <code>ctx</code> 贡献三类东西：
+      </p>
+
+      <div class="stack">
+        <div class="stack-layer">
+          <div class="idx">1</div>
+          <div><b>服务（Service）</b><span><code>ctx.sessions</code>、<code>ctx.tools</code>、<code>ctx.llm</code>、<code>ctx.agents</code>、<code>ctx.agentLoop</code>。其他插件通过 <code>inject</code> 声明依赖，服务就绪后才加载。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">2</div>
+          <div><b>类型化事件</b><span><code>agent/request</code>、<code>tools/pre-execute</code> 等。插件可以监听、拦截、修改或触发流程。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">3</div>
+          <div><b>可逆副作用</b><span>注册工具、适配器、监听器时，同时登记撤销逻辑；插件卸载时自动清理，避免热更新留下重复监听或失效服务。</span></div>
+        </div>
+      </div>
+
+      <p>
+        这个设计的关键收益是：<strong>没有必须打补丁的特权内核</strong>。默认 Agent Loop、模型适配器、工具注册表、
+        甚至会话实现都在插件树上，可以被替换。代价是学习曲线更陡：你必须理解装配关系，才能找到「某件事到底在哪发生」。
+      </p>
+
+      <pre data-lang="ts"><code>// Cordis 插件骨架（示意，具体 API 以 vendor/cordis 为准）
+import type { Context } from '@deepseek-ai/cordis'
+
+export const name = 'my-feature'
+export const inject = ['tools']          // 依赖 ctx.tools 就绪
+
+export function apply(ctx: Context) {
+  const dispose = ctx.tools.register(myTool)
+  ctx.effect(() => () => dispose())       // 可逆注册：卸载时撤销
+}</code></pre>
+
+      <h2>4. 核心包的职责</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>包</th><th>ctx 键</th><th>职责</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>core/session</code></td><td><code>ctx.sessions</code></td><td>只追加的 <code>SessionEvent</code> 日志与内存仓库，系统的事实源；内部拆分为 surface / repair / fork / seq-ranges / preparation 等文件。</td></tr>
+            <tr><td><code>core/system-prompt</code></td><td><code>ctx.systemPrompt</code></td><td>提示词片段、变量与工具 Schema 的装配。</td></tr>
+            <tr><td><code>core/tools</code></td><td><code>ctx.tools</code></td><td>作用域化工具注册表 + 带校验 / 拦截的执行流水线。</td></tr>
+            <tr><td><code>core/agent</code></td><td><code>ctx.agents</code></td><td><code>Agent</code> 接口、活跃 Agent 注册表、<code>agent/*</code> 事件词汇。</td></tr>
+            <tr><td><code>core/agent-loop</code></td><td><code>ctx.agentLoop</code></td><td>实现 <code>Agent</code> 接口的默认驱动器，可整体替换；含 <code>agent.ts</code>、<code>inbox.ts</code> 等。</td></tr>
+            <tr><td><code>core/scope</code></td><td>无（库）</td><td>按 Agent 作用域注册的底层原语。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>依赖方向</strong>
+        <p>
+          <code>agent-loop</code> 是最大的消费方，import 其余五个核心包；扩展插件应依赖 <code>agent</code> 接口，
+          而不是直接依赖 <code>agent-loop</code>，这样循环实现可以被替换。这是「可替换内核」的关键约束。
+        </p>
+      </div>
+
+      <h2>5. 能力缝（Capability Seams）</h2>
+      <p>
+        DSH 把每种能力拆成「接口 + 实现 + 工具」三件套。常见能力缝包括：
+      </p>
+      <div class="pill-row">
+        <span class="pill">llm</span><span class="pill">fs</span><span class="pill">shell</span>
+        <span class="pill">subprocess</span><span class="pill">sandbox</span><span class="pill">web</span>
+        <span class="pill">subagent</span><span class="pill">skill</span><span class="pill">mcp</span>
+        <span class="pill">workflow</span><span class="pill">compaction</span><span class="pill">terminal</span>
+        <span class="pill">lsp</span><span class="pill">hooks</span>
+      </div>
+      <p>
+        以文件系统为例：<code>fs</code> 提供十余个原语，Shell 有本地 / 沙箱 / PowerShell 等实现，
+        子进程有本地与远程（如 E2B）实现，子 Agent 有进程内 spawn/fork、ACP、Codex、Claude Code 等后端。
+        这意味着「能力」和「实现」是解耦的，可以按环境替换。
+      </p>
+
+      <h2>6. 配置分层：Profile、Bundle、Preset、Patch</h2>
+      <p>
+        读源码前先理解配置，否则很容易不知道自己看到的是哪一套装配。DSH 的配置可以概括为两层对象、四层叠加：
+      </p>
+
+      <div class="stack">
+        <div class="stack-layer">
+          <div class="idx">P</div>
+          <div><b>Profile（进程级）</b><span>位于 <code>$DSH_HOME/profiles/&lt;name&gt;</code>，记录 bundle 有序列表、外部插件与用户 patch。例如 web / tui / headless。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">B</div>
+          <div><b>Bundle（分发单元）</b><span>Cordis 配置与挂载的集合，可通过 npm 分发。如 <code>bundle/base</code>、<code>bundle/web-app</code>、<code>bundle/headless</code>。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">S</div>
+          <div><b>Preset（会话级）</b><span>每个会话独立的组合，如 <code>agent.cordis.yml</code>，允许不同 Agent 作用域有不同的工具、人格与策略。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">⇅</div>
+          <div><b>Patch（叠加顺序）</b><span>bundle patches → profile patch → home patch → 命令行 <code>--patch</code> overlay。patch 按 id 定位条目，替换整个 config 或插入新条目。</span></div>
+        </div>
+      </div>
+
+      <pre data-lang="bash"><code># 打印实际启动树，排查「到底加载了什么」
+pnpm dsh --profile web --dump-config
+
+# 给某个 profile 安装插件
+pnpm dsh plugin --profile web add &lt;package&gt;</code></pre>
+
+      <div class="callout tip">
+        <strong>实践建议</strong>
+        <p>
+          不要靠猜配置文件。先 <code>--dump-config</code> 看实际装配结果，再反查对应 bundle 与 patch。
+          配置分层是 DSH 最容易被误读的部分之一。
+        </p>
+      </div>
+
+      <h2>7. 三个事件域</h2>
+      <p>
+        DSH 在架构上刻意区分三类事件，避免「运行状态」与「可回放事实」混在一起：
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>事件域</th><th>含义</th><th>例子</th><th>是否持久化</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>会话事件</strong></td>
+              <td>可回放的事实：模型看到了什么、做了什么、得到什么</td>
+              <td>用户消息、模型响应、工具调用与结果、子 Agent 调度</td>
+              <td>是，只追加</td>
+            </tr>
+            <tr>
+              <td><strong>实时控制事件</strong></td>
+              <td>驱动当前循环的控制信号</td>
+              <td>turn/step 开始、取消、状态变更</td>
+              <td>通常不进入事实流</td>
+            </tr>
+            <tr>
+              <td><strong>能力策略事件</strong></td>
+              <td>能力缝上的策略点</td>
+              <td><code>fs/*</code>、<code>tools/pre-execute</code>、<code>telemetry/*</code></td>
+              <td>按需记录</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        这种分域让恢复与回放只依赖「事实」，而策略与实时控制可以独立演进。
+        自研 Harness 时，这一点非常值得借鉴。
+      </p>
+
+      <h2>8. 会话日志与投影</h2>
+      <p>
+        <code>core/session</code> 维护只追加、带单调序号的 <code>SessionEvent</code> 日志。
+        LLM 消息历史是从日志<strong>派生</strong>出来的，不单独存储；重放时用同一批事件重新派生。
+      </p>
+      <ul>
+        <li>事件带单调序号，支持从任意点恢复与 Fork。</li>
+        <li>事件映射可通过声明合并扩展，例如压缩事件、hook 事件。</li>
+        <li>遇到无法识别的「必需事件」时，读取方应拒绝重建，而不是静默丢弃。</li>
+        <li><strong>会话投影</strong>（<code>ctx.sessionProjections</code>）：领域插件注册纯函数，把已提交事件折叠成当前状态；快照带 <code>asOfSeq</code> 水位线，保证一致读取。</li>
+      </ul>
+
+      <pre data-lang="ts"><code>// 投影的直觉（伪代码）
+type Projection&lt;S&gt; = (state: S, event: SessionEvent) =&gt; S
+
+const todoProjection: Projection&lt;TodoState&gt; = (state, event) =&gt; {
+  if (event.type === 'todo/add') return { ...state, items: [...state.items, event.data] }
+  if (event.type === 'todo/done') return { ...state, done: [...state.done, event.data.id] }
+  return state
+}</code></pre>
+
+      <h2>9. 插件生命周期</h2>
+      <div class="flow">
+        <div class="flow-node"><b>声明</b><span>插件声明 name 与 inject 依赖。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>等待依赖</b><span>所需服务就绪后才加载。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>注册</b><span>贡献服务、事件监听、工具或适配器。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>运行</b><span>响应事件、参与流程。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>卸载</b><span>撤销全部注册，不留下悬空引用。</span></div>
+      </div>
+
+      <div class="callout warn">
+        <strong>代价与风险</strong>
+        <p>
+          插件化让系统灵活，但也意味着：插件质量参差、插件之间缺少强隔离、配置复杂、升级时容易受破坏性变更影响。
+          第三方分析还指出其 Web 服务器缺少鉴权、插件没有隔离——使用前务必自行审计当前版本。
+        </p>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>Cordis 插件向 ctx 贡献的三类东西是什么？</li>
+          <li>为什么扩展插件应该依赖 <code>agent</code> 而不是 <code>agent-loop</code>？</li>
+          <li>Profile、Bundle、Preset、Patch 分别对应什么范围的配置？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 服务、类型化事件、可逆副作用（注册时同时登记撤销逻辑）。<br>
+            2. 依赖接口而非实现，使 Agent Loop 可以被整体替换；扩展逻辑不会绑死在某个循环实现上。<br>
+            3. Profile 是进程级装配；Bundle 是可分发的配置/挂载单元；Preset 是会话级组合；Patch 按顺序叠加覆盖。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>DSH 的核心是一棵 Cordis 插件树，而不是一个中心化 Agent 类。</li>
+          <li>核心包：session、system-prompt、tools、agent、agent-loop、scope。</li>
+          <li>能力缝 = 接口 + 实现 + 工具，可按环境替换。</li>
+          <li>配置四层叠加：bundle → profile → home → CLI；先 <code>--dump-config</code>。</li>
+          <li>事件分三域；会话事件只追加、可投影、可恢复、可 Fork。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

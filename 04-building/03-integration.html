@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>项目集成方案 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="04-building/03-integration.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">04 · 开发与集成</div>
+        <h1>项目集成方案</h1>
+        <p class="lede">
+          把 Agent 接进真实项目，难点不在模型调用，而在身份、权限、隔离、审计、成本与上线节奏。
+          这一页给出六种集成形态、一张参考架构与分阶段上线路径。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 25 分钟</span>
+          <span>前置：框架与协议选型</span>
+          <span>难度：中级 → 进阶</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>根据使用场景选择嵌入式 SDK、Sidecar、CLI、IDE、CI 或 IM 集成。</li>
+          <li>画出包含鉴权、隔离、工具、存储与观测的参考架构。</li>
+          <li>设计多租户、密钥、配额与人工审批。</li>
+          <li>用「影子 → 只读 → 审批写 → 自动」四阶段安全上线。</li>
+        </ul>
+      </div>
+
+      <h2>1. 六种集成形态</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>形态</th><th>做法</th><th>优点</th><th>代价</th><th>适合</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>嵌入式 SDK</strong></td>
+              <td>在现有服务进程内调用 Agent SDK / Runtime</td>
+              <td>延迟低、共享鉴权与数据连接</td>
+              <td>资源隔离弱、故障可能影响主服务</td>
+              <td>内部工具、低风险任务</td>
+            </tr>
+            <tr>
+              <td><strong>Sidecar / 独立服务</strong></td>
+              <td>Agent 作为独立进程或服务，通过 HTTP/队列调用</td>
+              <td>隔离好、可独立扩缩容与升级</td>
+              <td>多一层网络与运维</td>
+              <td>生产级、多团队共用</td>
+            </tr>
+            <tr>
+              <td><strong>CLI</strong></td>
+              <td>开发者手动运行的命令行 Agent</td>
+              <td>最简单、可控、易审计</td>
+              <td>不适合自动化与批量</td>
+              <td>本地开发、运维排障</td>
+            </tr>
+            <tr>
+              <td><strong>IDE 插件</strong></td>
+              <td>在编辑器内提供 Agent 能力</td>
+              <td>上下文天然丰富、交互顺手</td>
+              <td>插件生态与权限模型复杂</td>
+              <td>编码辅助、代码审查</td>
+            </tr>
+            <tr>
+              <td><strong>CI / 批处理</strong></td>
+              <td>在流水线或定时任务中无头运行</td>
+              <td>可重复、可门禁、无需交互</td>
+              <td>失败处理与成本控制要求高</td>
+              <td>代码检查、依赖升级、报告生成</td>
+            </tr>
+            <tr>
+              <td><strong>IM / 聊天入口</strong></td>
+              <td>Slack、飞书、企业微信等机器人</td>
+              <td>触达广、协作自然</td>
+              <td>权限与数据边界难控</td>
+              <td>客服、运维问答、审批</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>2. 参考架构</h2>
+      <p>以「内部编码 Agent」为例，一个可上生产的架构大致如下：</p>
+
+      <div class="stack">
+        <div class="stack-layer">
+          <div class="idx">UI</div>
+          <div><b>入口</b><span>IDE 插件 / Web / CLI / IM / CI。统一走网关，不在入口直接持有模型或工具凭据。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">GTW</div>
+          <div><b>网关与鉴权</b><span>SSO、租户识别、限流、配额、请求审计、内容策略。决定「谁可以发起什么任务」。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">OR</div>
+          <div><b>编排服务</b><span>任务队列、Agent 生命周期、并发控制、预算、审批工作流、失败重试。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">RT</div>
+          <div><b>Agent Runtime</b><span>Agent Loop、上下文组装、工具调用、子 Agent。可横向扩展，按任务隔离工作区。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">SBX</div>
+          <div><b>执行沙箱</b><span>每个任务独立容器 / microVM，挂载只读代码或独立 worktree，限制网络出口与资源。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">CAP</div>
+          <div><b>能力与数据</b><span>MCP Servers、内部 API、只读数据库副本、代码检索。全部通过权限代理访问，不直接暴露凭据。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">OBS</div>
+          <div><b>观测与存储</b><span>会话事件、Trace、指标、审计日志、评测集。支持回放与 Fork，但回放不得产生真实副作用。</span></div>
+        </div>
+      </div>
+
+      <h2>3. 关键设计</h2>
+
+      <h3>3.1 身份与多租户</h3>
+      <ul>
+        <li>每个请求携带<strong>用户身份</strong>与<strong>租户身份</strong>，两者都要进入权限判定与审计日志。</li>
+        <li>工作区、会话、凭据、向量库命名空间按租户隔离；禁止跨租户检索。</li>
+        <li>Agent 的权限应是「用户权限 ∩ 任务权限 ∩ 工具白名单」，而不是一个超级账号。</li>
+      </ul>
+
+      <h3>3.2 密钥与凭据</h3>
+      <ul>
+        <li>模型 Key、数据库凭据、第三方 API Token 由密钥服务托管，Agent 运行时只拿到短期、窄权限令牌。</li>
+        <li>工具通过代理调用外部系统，模型上下文中永远不出现原始密钥。</li>
+        <li>日志与 Trace 做密钥扫描与脱敏。</li>
+      </ul>
+
+      <h3>3.3 配额与预算</h3>
+      <ul>
+        <li>按用户/租户设置并发数、每日 Token、单任务费用、最大步数。</li>
+        <li>超预算时优雅降级（换小模型、缩小上下文、转人工），而不是直接失败。</li>
+        <li>对异常消耗告警：短时间内步数或 Token 激增通常意味着循环或注入。</li>
+      </ul>
+
+      <h3>3.4 人工审批（HITL）</h3>
+      <p>审批不是「弹窗点一下」，而是一个可审计的工作流：</p>
+      <div class="flow">
+        <div class="flow-node"><b>请求</b><span>Agent 发起高风险动作。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>展示</b><span>完整命令、diff、影响范围、回滚方式。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>决策</b><span>批准 / 拒绝 / 修改 / 转交。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>记录</b><span>审批人、理由、时间、上下文全部入审计。</span></div>
+      </div>
+
+      <h3>3.5 与现有系统对接</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>系统</th><th>推荐方式</th><th>要点</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>内部 API</td><td>MCP Server 或工具代理</td><td>最小权限、速率限制、幂等键</td></tr>
+            <tr><td>数据库</td><td>只读副本 + 查询白名单</td><td>禁止任意 SQL；限制行数与超时</td></tr>
+            <tr><td>代码仓库</td><td>独立 worktree / 分支</td><td>禁止直接推主干；走 PR 与 CI</td></tr>
+            <tr><td>Issue / 工单</td><td>读写分离的集成工具</td><td>写操作审批；防止误关单</td></tr>
+            <tr><td>CI/CD</td><td>无头 Agent + 评测门禁</td><td>失败可重试；预算与超时；不自动发布</td></tr>
+            <tr><td>IM</td><td>机器人 + 审批卡片</td><td>身份映射；敏感内容脱敏；操作留痕</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>4. 分阶段上线</h2>
+      <p>不要第一天就放开写权限。一个稳妥的路径是：</p>
+
+      <div class="timeline">
+        <div class="timeline-item">
+          <b>阶段 0：影子模式</b>
+          <span>Agent 只观察、生成建议，不执行任何写操作。用真实任务收集轨迹与失败类型，建立评测集。</span>
+        </div>
+        <div class="timeline-item">
+          <b>阶段 1：只读工具</b>
+          <span>开放读取代码、日志、数据库副本。验证上下文质量、工具正确性与成本。</span>
+        </div>
+        <div class="timeline-item">
+          <b>阶段 2：写操作 + 人工审批</b>
+          <span>允许修改文件、创建 PR、发草稿，但必须人工确认。重点观察审批负担与误操作。</span>
+        </div>
+        <div class="timeline-item">
+          <b>阶段 3：低风险自动执行</b>
+          <span>对通过评测的低风险任务放开自动执行，保留预算、超时、回滚与抽检。</span>
+        </div>
+        <div class="timeline-item">
+          <b>阶段 4：规模化与优化</b>
+          <span>按租户/场景扩量，持续优化上下文、模型路由与成本；建立事故响应与版本回滚。</span>
+        </div>
+      </div>
+
+      <h2>5. 两个案例</h2>
+
+      <h3>5.1 内部编码 Agent</h3>
+      <ul>
+        <li><strong>入口</strong>：IDE 插件 + PR 评论机器人。</li>
+        <li><strong>权限</strong>：只读代码库；写操作在独立分支，必须走 PR；CI 必须通过。</li>
+        <li><strong>沙箱</strong>：每任务独立容器，无生产网络，测试命令允许运行。</li>
+        <li><strong>验证</strong>：单测、lint、类型检查作为结果预言机；失败自动回退给模型。</li>
+        <li><strong>观测</strong>：每任务一条 Trace，关联 PR 与测试报告。</li>
+      </ul>
+
+      <h3>5.2 业务工作流 Agent（客服 / 工单）</h3>
+      <ul>
+        <li><strong>入口</strong>：IM / 工单系统；先 Router 分类，再交给专用 Agent 或人工。</li>
+        <li><strong>权限</strong>：查询类自动；退款、改配置、关单等必须审批。</li>
+        <li><strong>知识</strong>：RAG + 结构化业务 API；答案必须引用来源或工单号。</li>
+        <li><strong>验证</strong>：答案与操作结果由业务系统回执；失败转人工。</li>
+        <li><strong>观测</strong>：按意图统计解决率、转人工率、错误操作与客户反馈。</li>
+      </ul>
+
+      <h2>6. 集成检查清单</h2>
+      <ul class="checklist">
+        <li>入口是否统一鉴权，并能识别用户与租户？</li>
+        <li>Agent 是否只拿到「用户权限 ∩ 任务权限」？</li>
+        <li>每个任务是否有独立工作区与资源上限？</li>
+        <li>危险动作是否有可审计的审批流？</li>
+        <li>模型与工具凭据是否由密钥服务托管？</li>
+        <li>工具结果是否经过截断、校验与信任标注？</li>
+        <li>是否有预算、步数、超时与循环检测？</li>
+        <li>会话与 Trace 是否可恢复、可回放、可脱敏？</li>
+        <li>失败是否有重试、降级与转人工路径？</li>
+        <li>是否有真实业务评测集与回归门禁？</li>
+        <li>是否有明确的版本固定与回滚方案？</li>
+        <li>上线是否经过影子 → 只读 → 审批写 → 自动的渐进阶段？</li>
+      </ul>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么 Agent 的权限应该是「用户权限 ∩ 任务权限」，而不是一个服务账号？</li>
+          <li>影子模式的价值是什么？</li>
+          <li>Sidecar 集成相比嵌入式 SDK 的主要取舍是什么？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 避免 Agent 以超级权限执行用户本无权做的操作，降低越权与横向移动风险，并让审计能对应到真实用户。<br>
+            2. 在不产生副作用的前提下收集真实轨迹、失败类型与成本数据，建立评测集，验证可行性后再放开写权限。<br>
+            3. Sidecar 隔离更好、可独立扩缩容与升级，但多一层网络、部署与运维成本；嵌入式延迟低但故障会波及主服务。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>六种集成形态：SDK、Sidecar、CLI、IDE、CI、IM，按场景组合。</li>
+          <li>参考架构：入口 → 网关 → 编排 → 运行时 → 沙箱 → 能力/数据 → 观测。</li>
+          <li>多租户、密钥代理、配额与 HITL 是生产集成的四条硬约束。</li>
+          <li>上线走影子 → 只读 → 审批写 → 自动的渐进路径。</li>
+          <li>先证明低风险场景可控，再逐步扩大权限与自动化范围。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

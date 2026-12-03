@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>框架与协议选型 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="04-building/02-frameworks.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">04 · 开发与集成</div>
+        <h1>框架与协议选型</h1>
+        <p class="lede">
+          2026 年的框架市场已经从「工具大乱斗」进入按场景分工的阶段。选型很少是致命问题，
+          但选错会增加大量胶水代码。这一页给出决策框架、对比表与协议地图。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 22 分钟</span>
+          <span>前置：Mini Harness</span>
+          <span>难度：中级</span>
+        </div>
+      </header>
+
+      <div class="callout warn">
+        <strong>时效性提示</strong>
+        <p>
+          框架版本与能力变化很快。下表基于 2026 年末的公开资料整理，仅用于建立选型直觉。
+          落地前请核对官方文档、当前版本与许可证。
+        </p>
+      </div>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>用三个问题快速缩小框架选择范围。</li>
+          <li>理解主流框架的定位差异，而不是背功能清单。</li>
+          <li>分清 MCP、A2A、ACP、SKILL.md 各自解决什么。</li>
+          <li>判断什么时候应该自研 Harness，而不是套框架。</li>
+        </ul>
+      </div>
+
+      <h2>1. 选型三问</h2>
+      <div class="stack">
+        <div class="stack-layer">
+          <div class="idx">1</div>
+          <div><b>你需要确定性还是灵活性？</b><span>流程固定、要可恢复可审计 → 图编排/状态机；快速试验、流程开放 → 轻量 Agent SDK。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">2</div>
+          <div><b>你的模型与云生态是什么？</b><span>强绑定某家模型/云，优先其原生 SDK；需要多模型、可迁移，优先模型无关的方案。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">3</div>
+          <div><b>是否需要复杂多 Agent 与长任务？</b><span>先确认单 Agent 不够用；确实需要隔离/并行时，再选支持子 Agent、检查点与工作流的运行时。</span></div>
+        </div>
+      </div>
+
+      <p>
+        一个被反复验证的结论：<strong>可观测性与评测从第一天就要有</strong>，它比选到「最完美」的框架更重要。
+        没有 Trace 与评测，任何框架都会变成黑盒。
+      </p>
+
+      <h2>2. 主流框架对比</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>框架 / 运行时</th><th>核心模型</th><th>强项</th><th>需注意</th><th>适合</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>OpenAI Agents SDK</strong></td>
+              <td>Agents、Handoffs、Guardrails、Tracing</td>
+              <td>心智模型最简单，上手快，内置追踪与护栏</td>
+              <td>对 OpenAI 生态最友好；持久化需自行补</td>
+              <td>原型、OpenAI 技术栈、工具调用型 Agent</td>
+            </tr>
+            <tr>
+              <td><strong>LangGraph</strong></td>
+              <td>显式状态图、检查点、人工介入</td>
+              <td>状态持久化、可恢复、可审计、时间旅行调试</td>
+              <td>图模型学习曲线较陡；简单流程会显得重</td>
+              <td>复杂有状态工作流、受监管行业、长任务</td>
+            </tr>
+            <tr>
+              <td><strong>Claude Agent SDK</strong></td>
+              <td>围绕编码/文件/终端能力的 Agent 运行时</td>
+              <td>编码 Agent 工程化能力强，工具与权限体系成熟</td>
+              <td>与 Claude 生态绑定较深；定制内核受限</td>
+              <td>编程 Agent、IDE 集成、终端任务</td>
+            </tr>
+            <tr>
+              <td><strong>DeepSeek Harness</strong></td>
+              <td>Cordis 插件树、事件溯源会话</td>
+              <td>高度可替换、插件生态、可自托管、可读源码</td>
+              <td>Developer Preview；配置与安全需自行审计</td>
+              <td>学习 Harness、深度定制、自托管编码 Agent</td>
+            </tr>
+            <tr>
+              <td><strong>Google ADK</strong></td>
+              <td>多 Agent 编排、工具与部署</td>
+              <td>与 GCP/Vertex 生态集成，多 Agent 能力完整</td>
+              <td>跨云迁移成本；生态偏 Google</td>
+              <td>Google Cloud 技术栈、企业多 Agent</td>
+            </tr>
+            <tr>
+              <td><strong>PydanticAI</strong></td>
+              <td>类型安全的 Python Agent 框架</td>
+              <td>类型与校验体验好，模型无关，代码简洁</td>
+              <td>生态与现成集成相对少</td>
+              <td>Python 工程团队、重视类型与可测试性</td>
+            </tr>
+            <tr>
+              <td><strong>CrewAI</strong></td>
+              <td>角色化多 Agent 协作</td>
+              <td>快速搭多角色原型，概念直观</td>
+              <td>复杂状态与生产治理需额外设计</td>
+              <td>多 Agent 原型、内容/研究类任务</td>
+            </tr>
+            <tr>
+              <td><strong>LlamaIndex Workflows</strong></td>
+              <td>事件驱动工作流 + 数据连接器</td>
+              <td>RAG、文档处理、数据源集成强</td>
+              <td>通用 Agent 编排不如图框架灵活</td>
+              <td>文档密集、知识库型 Agent</td>
+            </tr>
+            <tr>
+              <td><strong>Microsoft Agent Framework / AutoGen</strong></td>
+              <td>多 Agent 对话与编排</td>
+              <td>.NET/Azure 生态、多 Agent 研究积累</td>
+              <td>概念较多；跨语言体验差异</td>
+              <td>.NET/Azure 企业、多 Agent 实验</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>怎么读这张表</strong>
+        <p>
+          不要按「功能最多」选。先按你的约束排除：模型生态、语言栈、部署环境、合规要求、团队熟悉度。
+          剩下的两三个再跑一个两周的验证项目，用真实任务和评测集对比。
+        </p>
+      </div>
+
+      <h2>3. 协议地图：MCP、A2A、ACP、SKILL.md</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>协议 / 约定</th><th>解决什么</th><th>类比</th><th>你需要关心什么</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>MCP</strong>（Model Context Protocol）</td>
+              <td>Agent / Harness 如何发现并调用外部工具与数据源</td>
+              <td>工具界的 USB-C</td>
+              <td>服务器信任、权限、供应链、工具过载</td>
+            </tr>
+            <tr>
+              <td><strong>A2A</strong>（Agent-to-Agent）</td>
+              <td>不同 Agent 之间如何发现、委派与协作</td>
+              <td>Agent 之间的服务协议</td>
+              <td>身份、鉴权、任务契约、冲突与幂等</td>
+            </tr>
+            <tr>
+              <td><strong>ACP</strong>（Agent Client Protocol）</td>
+              <td>客户端如何驱动 Agent 运行时（编辑器/IDE 等）</td>
+              <td>Agent 的 LSP</td>
+              <td>会话管理、权限、UI 事件流</td>
+            </tr>
+            <tr>
+              <td><strong>SKILL.md 一类技能约定</strong></td>
+              <td>把可复用知识/流程写成可发现、可渐进加载的文件</td>
+              <td>Agent 的操作手册</td>
+              <td>版本、可信来源、按需加载、与工具的区别</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        这四者不是竞品，而是不同层面的标准：MCP 连工具，A2A 连 Agent，ACP 连客户端，
+        Skills 组织知识。一个成熟系统可能同时使用它们。
+      </p>
+
+      <h2>4. 自研、框架还是现成 Harness</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>选择</th><th>适合</th><th>代价</th><th>典型信号</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>现成 Harness</strong>（Claude Code、Codex CLI、DSH 等）</td>
+              <td>通用编码/终端任务，想快速获得完整能力</td>
+              <td>定制受限、依赖其发布节奏、安全需审计</td>
+              <td>需求 80% 与产品重叠；团队小；上线急</td>
+            </tr>
+            <tr>
+              <td><strong>框架</strong>（LangGraph、Agents SDK 等）</td>
+              <td>需要可控编排、状态与集成，但不想从零造轮子</td>
+              <td>学习成本、抽象泄漏、版本升级</td>
+              <td>有明确业务流程；需要 HITL、检查点、多 Agent</td>
+            </tr>
+            <tr>
+              <td><strong>自研 Harness</strong></td>
+              <td>有独特工具/权限/部署约束，或要把 Agent 作为产品核心</td>
+              <td>工程量大；沙箱、状态、评测都要自己搭</td>
+              <td>现成方案无法满足安全/合规；需要深度定制运行时</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout tip">
+        <strong>折中路线</strong>
+        <p>
+          用框架或现成 Harness 做第一版，把「上下文、工具、权限、评测」四件事按自己的标准补齐；
+          只有当抽象确实卡住你时，再替换其中一层。不要一上来就自研整个运行时。
+        </p>
+      </div>
+
+      <h2>5. 推荐学习顺序</h2>
+      <div class="timeline">
+        <div class="timeline-item"><b>第一步：概念与手写</b><span>先写 Mini Harness，理解循环、工具、状态、压缩。不要依赖框架。</span></div>
+        <div class="timeline-item"><b>第二步：轻量 SDK</b><span>用 OpenAI Agents SDK 或 PydanticAI 做一个小助手，体会工具、handoff、tracing。</span></div>
+        <div class="timeline-item"><b>第三步：状态编排</b><span>用 LangGraph 做带检查点、人工介入的流程，理解图状态与恢复。</span></div>
+        <div class="timeline-item"><b>第四步：读真实运行时</b><span>读 DSH 或 Claude Agent SDK 的架构，理解插件、事件溯源与权限体系。</span></div>
+        <div class="timeline-item"><b>第五步：按场景定型</b><span>根据业务约束选择最终栈，并补齐评测、观测、部署与成本控制。</span></div>
+      </div>
+
+      <h2>6. 场景速查</h2>
+      <div class="cards">
+        <div class="card"><h3>简单工具 Agent / MVP</h3><p>OpenAI Agents SDK、PydanticAI。先跑通，再谈架构。</p></div>
+        <div class="card"><h3>企业有状态业务流程</h3><p>LangGraph。检查点、恢复、人工介入、审计是刚需。</p></div>
+        <div class="card"><h3>编程 / 文件 / 终端 Agent</h3><p>Claude Agent SDK、DSH、现成编码 Harness。重点在沙箱与权限。</p></div>
+        <div class="card"><h3>多 Agent 原型</h3><p>CrewAI、ADK。注意别把原型直接当生产架构。</p></div>
+        <div class="card"><h3>RAG / 文档密集</h3><p>LlamaIndex Workflows + 你的权限与评测体系。</p></div>
+        <div class="card"><h3>.NET / Azure 企业</h3><p>Microsoft Agent Framework。生态一致性优先。</p></div>
+      </div>
+
+      <h2>7. 常见反模式</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>反模式</th><th>后果</th><th>修正</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>用图框架做线性流程</td><td>抽象过重、调试困难</td><td>线性流程用代码或轻量 SDK</td></tr>
+            <tr><td>用 OpenAI 原生 SDK 接非 OpenAI 模型</td><td>丢失集成优势，兼容坑多</td><td>选模型无关框架或直接写薄客户端</td></tr>
+            <tr><td>跳过可观测性</td><td>无法定位失败与成本</td><td>第一天接 Trace 与评测</td></tr>
+            <tr><td>为多 Agent 而多 Agent</td><td>成本翻倍、可靠性下降</td><td>先证明单 Agent 不够用</td></tr>
+            <tr><td>把框架当架构</td><td>业务逻辑与框架耦合</td><td>核心领域逻辑与编排框架解耦</td></tr>
+            <tr><td>忽视许可证与供应链</td><td>合规与安全风险</td><td>审查依赖、固定版本、建立升级流程</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>什么情况下应该优先考虑 LangGraph，而不是轻量 SDK？</li>
+          <li>MCP 与 A2A 分别解决什么问题？</li>
+          <li>什么时候值得自研 Harness？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 需要显式状态、检查点、恢复、人工介入、审计与复杂分支时；线性简单流程不必。<br>
+            2. MCP 连接 Agent 与工具/数据源；A2A 连接 Agent 与 Agent，解决跨进程/跨厂商协作。<br>
+            3. 现成方案无法满足独特的权限、安全、部署或产品定制需求，且团队有能力长期维护运行时与评测体系时。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>选型三问：确定性 vs 灵活性、模型/云生态、多 Agent 与长任务需求。</li>
+          <li>可观测性与评测比「选到最完美框架」更重要。</li>
+          <li>MCP 连工具、A2A 连 Agent、ACP 连客户端、Skills 组织知识。</li>
+          <li>优先用现成方案 + 补齐四件事，不要一上来自研整个运行时。</li>
+          <li>学习顺序：手写 → 轻量 SDK → 状态编排 → 读真实运行时 → 定型。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

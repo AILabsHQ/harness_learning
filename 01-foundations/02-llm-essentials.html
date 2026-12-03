@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM 必备知识 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="01-foundations/02-llm-essentials.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">01 · Agent 基础</div>
+        <h1>LLM 必备知识</h1>
+        <p class="lede">
+          你不需要训练模型，但必须理解它的工作方式与限制：无状态、上下文有限、按概率生成、
+          通过工具协议与外界交互。这些限制直接决定了 Agent Harness 的每一处设计。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 18 分钟</span>
+          <span>前置：什么是 Agent</span>
+          <span>难度：入门</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>Token、上下文窗口、温度、推理模型分别意味着什么。</li>
+          <li>理解模型「无状态」这件事，以及为什么需要会话与记忆。</li>
+          <li>看懂一次工具调用（Function Calling）的完整数据流。</li>
+          <li>区分提示工程与上下文工程，知道各自解决什么问题。</li>
+        </ul>
+      </div>
+
+      <h2>1. 模型到底在做什么</h2>
+      <p>
+        今天的主流大语言模型（LLM）本质上是一个<strong>自回归的下一 Token 预测器</strong>：
+        给定一段 Token 序列，输出下一个 Token 的概率分布，然后采样、拼接、继续预测。
+        「推理」和「工具调用」都是在这个机制上通过训练和协议塑造出来的能力。
+      </p>
+      <p>对 Agent 开发而言，最重要的不是内部结构，而是它带来的四个工程事实：</p>
+      <div class="cards">
+        <div class="card">
+          <h3>无状态</h3>
+          <p>模型不记得上一次请求。所有「记忆」都必须由外部在每次请求时重新放入上下文。</p>
+        </div>
+        <div class="card">
+          <h3>上下文有限</h3>
+          <p>窗口再大也有上限，而且随长度增加会出现注意力衰减与「中间遗忘」。</p>
+        </div>
+        <div class="card">
+          <h3>概率性输出</h3>
+          <p>同样的输入可能得到不同结果。Agent 必须用验证与重试来吸收这种不确定性。</p>
+        </div>
+        <div class="card">
+          <h3>只能输出文本</h3>
+          <p>模型本身不能读文件、跑命令。所有动作都要先变成结构化文本，再由 Harness 执行。</p>
+        </div>
+      </div>
+
+      <h2>2. Token 与上下文窗口</h2>
+      <p>
+        <strong>Token</strong> 是模型处理文本的最小单位，大致可以理解为「词片段」。
+        英文里一个 Token 约等于 0.75 个单词；中文的对应关系因分词器而异，通常一个汉字可能占 1～2 个 Token。
+        计费、限流、上下文预算都以 Token 为单位。
+      </p>
+      <p>
+        <strong>上下文窗口（Context Window）</strong> 是一次请求中模型能看到的 Token 总量上限，
+        包括系统提示词、工具定义、历史消息、工具结果和当前用户输入。
+        2026 年主流模型已进入百万级 Token 时代，但「放得下」不等于「用得好」。
+      </p>
+
+      <div class="callout warn">
+        <strong>长上下文不等于有效上下文</strong>
+        <p>
+          研究普遍观察到「Lost in the Middle」现象：关键信息位于长上下文中间时，模型利用率明显下降。
+          也有工程报告指出，当窗口填充到一定程度后，输出质量会显著退化，模型开始走捷径、遗漏步骤。
+          因此 Harness 的核心工作之一，是<strong>治理什么进入上下文</strong>，而不是把所有东西都塞进去。
+        </p>
+      </div>
+
+      <div class="figure">
+        <svg viewBox="0 0 720 300" role="img" aria-label="上下文窗口的组成">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"></path>
+            </marker>
+          </defs>
+          <text x="20" y="26" class="svg-label" font-weight="700">一次请求的上下文窗口</text>
+          <rect x="20" y="44" width="680" height="150" rx="10" class="svg-box"></rect>
+
+          <rect x="34" y="58" width="180" height="54" rx="6" class="svg-box-accent"></rect>
+          <text x="46" y="80" class="svg-label">系统提示词</text>
+          <text x="46" y="98" class="svg-sub">角色、规则、输出规范</text>
+
+          <rect x="224" y="58" width="160" height="54" rx="6" class="svg-box"></rect>
+          <text x="236" y="80" class="svg-label">工具定义</text>
+          <text x="236" y="98" class="svg-sub">名称、参数 Schema</text>
+
+          <rect x="394" y="58" width="140" height="54" rx="6" class="svg-box"></rect>
+          <text x="406" y="80" class="svg-label">记忆 / 知识</text>
+          <text x="406" y="98" class="svg-sub">检索结果、长期记忆</text>
+
+          <rect x="544" y="58" width="142" height="54" rx="6" class="svg-box"></rect>
+          <text x="556" y="80" class="svg-label">当前用户输入</text>
+          <text x="556" y="98" class="svg-sub">本轮任务</text>
+
+          <rect x="34" y="122" width="500" height="56" rx="6" class="svg-box-green"></rect>
+          <text x="46" y="144" class="svg-label">对话与工具结果历史</text>
+          <text x="46" y="163" class="svg-sub">成功与失败的动作、观察、错误信息</text>
+
+          <rect x="544" y="122" width="142" height="56" rx="6" fill="none" stroke="#94a3b8" stroke-dasharray="4 4"></rect>
+          <text x="556" y="144" class="svg-label">预留空间</text>
+          <text x="556" y="163" class="svg-sub">给输出与下一步</text>
+
+          <text x="20" y="228" class="svg-sub">固定开销：系统提示词 + 工具 Schema + 记忆</text>
+          <text x="20" y="250" class="svg-sub">动态增长：历史消息与工具结果（需要压缩、卸载或隔离）</text>
+          <text x="20" y="272" class="svg-sub">模型输出与下一步观察也需要预算，不能把窗口占满</text>
+        </svg>
+        <figcaption>上下文窗口的典型组成。Harness 的上下文工程主要优化后半部分。</figcaption>
+      </div>
+
+      <h2>3. 采样参数与推理模型</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>参数 / 类型</th><th>作用</th><th>Agent 场景建议</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>temperature</code></td>
+              <td>控制采样随机性。越低越确定，越高越发散。</td>
+              <td>工具调用与代码修改建议低温（0～0.3）；创意任务可调高。</td>
+            </tr>
+            <tr>
+              <td><code>top_p</code></td>
+              <td>核采样，限制候选 Token 集合。</td>
+              <td>通常只调 temperature 即可，避免两者同时大幅调整。</td>
+            </tr>
+            <tr>
+              <td>推理模型</td>
+              <td>在回答前生成较长的内部推理，提升复杂任务表现。</td>
+              <td>适合规划、调试、难题；简单分类与格式转换用普通模型更快更省。</td>
+            </tr>
+            <tr>
+              <td>结构化输出</td>
+              <td>用 JSON Schema 约束输出格式。</td>
+              <td>工具参数、状态机转移、评测结果都应使用严格 Schema。</td>
+            </tr>
+            <tr>
+              <td>流式输出</td>
+              <td>边生成边返回，降低首字延迟。</td>
+              <td>面向用户的 UI 必开；后台批处理可不开。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>4. 工具调用（Function Calling）的完整数据流</h2>
+      <p>
+        工具调用不是模型「直接执行」了函数，而是模型输出一段结构化声明，由 Harness 解析、校验、执行，
+        再把结果作为新消息放回上下文。完整流程如下：
+      </p>
+
+      <div class="flow" aria-label="工具调用数据流">
+        <div class="flow-node">
+          <b>1. 声明工具</b>
+          <span>Harness 把工具名称、说明、JSON Schema 放进请求。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent">
+          <b>2. 模型选择</b>
+          <span>模型输出 <code>tool_calls</code>：调用哪个工具、参数是什么。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <b>3. 校验与授权</b>
+          <span>参数校验、权限检查、必要时人工审批。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <b>4. 执行</b>
+          <span>在沙箱、超时、资源限额内真正执行。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green">
+          <b>5. 回填结果</b>
+          <span>把结果或错误作为 <code>tool</code> 消息写回历史，进入下一轮。</span>
+        </div>
+      </div>
+
+      <pre data-lang="python"><code>from openai import OpenAI
+
+client = OpenAI(
+    api_key="YOUR_API_KEY",
+    base_url="https://api.deepseek.com",  # 任何 OpenAI 兼容端点均可
+)
+
+tools = [{
+    "type": "function",
+    "function": {
+        "name": "read_file",
+        "description": "读取工作区内的文本文件。路径必须位于工作区内。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "相对工作区根目录的路径"},
+            },
+            "required": ["path"],
+        },
+    },
+}]
+
+resp = client.chat.completions.create(
+    model="deepseek-chat",
+    messages=[
+        {"role": "system", "content": "你是一个谨慎的编程助手。"},
+        {"role": "user", "content": "看一下 README.md 的第一段。"},
+    ],
+    tools=tools,
+    temperature=0.2,
+)
+
+msg = resp.choices[0].message
+if msg.tool_calls:
+    call = msg.tool_calls[0]
+    print(call.function.name, call.function.arguments)  # 由 Harness 执行</code></pre>
+
+      <div class="callout info">
+        <strong>关键理解</strong>
+        <p>
+          工具调用的「执行」永远发生在你的代码里，而不是模型里。模型只能<strong>请求</strong>。
+          这正是权限、审批与沙箱的插入点，也是 Harness 存在的根本原因。
+        </p>
+      </div>
+
+      <h2>5. 提示工程 vs 上下文工程</h2>
+      <p>
+        两者不是替代关系，而是层次关系。提示工程关注「这一轮怎么说」，上下文工程关注「整个会话中模型看到什么」。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>维度</th><th>提示工程</th><th>上下文工程</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>作用范围</td><td>单次请求的指令措辞</td><td>整个会话 / 任务的上下文生命周期</td></tr>
+            <tr><td>核心问题</td><td>如何表达清楚任务与格式</td><td>什么该进窗口、什么该出去、如何组织</td></tr>
+            <tr><td>典型手段</td><td>角色设定、少样本示例、输出格式、思维链</td><td>检索、压缩、卸载、隔离、缓存、分层记忆</td></tr>
+            <tr><td>失败表现</td><td>答非所问、格式不稳</td><td>上下文腐烂、遗忘关键约束、越跑越偏</td></tr>
+            <tr><td>在 Harness 中的位置</td><td>系统提示词与任务模板</td><td>上下文管理器、会话日志、记忆系统</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        2026 年的行业演进可以概括为三段：
+        <strong>Prompt Engineering</strong>（单次交互）→
+        <strong>Context Engineering</strong>（整个会话）→
+        <strong>Harness Engineering</strong>（跨会话的长任务与运行时）。
+        每一层都没有淘汰上一层，而是把它包含进来。
+      </p>
+
+      <h2>6. Agent 中最常见的模型失败模式</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>失败模式</th><th>表现</th><th>Harness 侧的应对</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>幻觉</td>
+              <td>编造文件、API、测试结果</td>
+              <td>强制工具验证；禁止凭记忆断言；结果必须来自观察</td>
+            </tr>
+            <tr>
+              <td>上下文腐烂</td>
+              <td>长会话后期遗漏约束、重复劳动</td>
+              <td>压缩、摘要、任务状态文件、子 Agent 隔离</td>
+            </tr>
+            <tr>
+              <td>工具误用</td>
+              <td>参数错误、选错工具、越权访问</td>
+              <td>Schema 校验、工具最小化、权限与审批</td>
+            </tr>
+            <tr>
+              <td>循环卡死</td>
+              <td>重复同一动作、无法收敛</td>
+              <td>步数上限、重复检测、预算与超时</td>
+            </tr>
+            <tr>
+              <td>过早结束</td>
+              <td>未验证就宣称完成</td>
+              <td>结果预言机（测试、编译、lint）与完成条件</td>
+            </tr>
+            <tr>
+              <td>提示注入</td>
+              <td>被工具结果或网页中的指令劫持</td>
+              <td>信任分层、输入隔离、最小权限、输出审查</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>7. 成本与延迟的基本盘</h2>
+      <p>
+        Agent 的每一步都要重新发送上下文并生成输出，因此成本随「步数 × 上下文长度」增长。
+        一个 20 步任务如果每步都携带 5 万 Token，实际消耗可能是单次问答的几十倍。
+      </p>
+      <ul>
+        <li><strong>输入 Token 通常远多于输出 Token。</strong> 优化重点往往在上下文，而不是生成长度。</li>
+        <li><strong>提示缓存（Prompt Caching）</strong> 可以显著降低重复前缀的成本与延迟，Harness 应把稳定内容放在前面、动态内容放在后面。</li>
+        <li><strong>模型路由</strong>：简单步骤用小模型，复杂规划用强模型，是常见的降本手段。</li>
+        <li><strong>步数与预算上限</strong> 必须显式设置，否则失败任务可能无限消耗。</li>
+      </ul>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么说模型「无状态」？Agent 的记忆应该放在哪里？</li>
+          <li>模型输出 <code>tool_calls</code> 后，谁负责真正执行工具？为什么这个设计很重要？</li>
+          <li>上下文窗口很大，为什么仍然需要压缩与检索？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 每次请求模型只看到本次传入的 Token，不保留历史。记忆需要由 Harness 存在会话日志、文件、数据库或向量库中，并在需要时重新组装进上下文。<br>
+            2. Harness 负责执行。模型只能请求动作，这给参数校验、权限审批、沙箱与审计提供了插入点，避免模型直接操作真实世界。<br>
+            3. 长上下文存在注意力衰减、中间遗忘、成本上升与延迟增加；无效内容还会干扰决策。压缩和检索是为了让窗口里只保留高价值信息。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>模型是无状态的下一 Token 预测器；记忆、工具执行与约束都在外部。</li>
+          <li>上下文窗口是 Agent 最宝贵的资源，治理进入窗口的内容是核心工程。</li>
+          <li>Function Calling 只是「模型请求动作」，执行、授权与审计属于 Harness。</li>
+          <li>Prompt → Context → Harness 是层层包含的演进，不是互相替代。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>资源、论文与术语表 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="05-advanced/02-resources.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">05 · 进阶</div>
+        <h1>资源、论文与术语表</h1>
+        <p class="lede">
+          一份持续更新的学习索引：官方文档、源码分析、经典论文、框架入口，
+          以及覆盖 Agent 与 Harness 的 70+ 术语。建议收藏本页，按需回查。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>参考页</span>
+          <span>更新：2026-12</span>
+        </div>
+      </header>
+
+      <div class="callout warn">
+        <strong>链接会失效，名称更长寿</strong>
+        <p>
+          外部链接可能变更或失效。若打不开，请用文中的项目名/论文名检索。
+          对 DeepSeek Harness 这类快速迭代项目，优先看官方仓库与文档，再看第三方分析。
+        </p>
+      </div>
+
+      <h2>1. DeepSeek Harness 官方与源码</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>资源</th><th>内容</th><th>链接</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>GitHub 仓库</td>
+              <td>源码、README、示例、构建与运行命令</td>
+              <td><a href="https://github.com/deepseek-ai/deepseek-harness">github.com/deepseek-ai/deepseek-harness</a></td>
+            </tr>
+            <tr>
+              <td>官方文档站</td>
+              <td>架构、子系统、Cordis 教程与参考</td>
+              <td><a href="https://deepseek-harness.github.io/deepseek-harness/reference/">deepseek-harness.github.io</a></td>
+            </tr>
+            <tr>
+              <td>DeepSeek 官方介绍页</td>
+              <td>产品定位、能力与更新</td>
+              <td><a href="https://www.deepseek.com/en/harness/">deepseek.com/en/harness</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>第三方源码分析（按阅读价值排序）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>资源</th><th>侧重点</th><th>链接</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>aik8s：DeepSeek Harness 仓库深度解析</td>
+              <td>插件架构、Agent Loop、持久化、目录地图</td>
+              <td><a href="https://github.com/runzhliu/aik8s/blob/main/docs/ai-k8s/rag-agent/deepseek-harness-repository-analysis.md">runzhliu/aik8s</a></td>
+            </tr>
+            <tr>
+              <td>deepseek-harness-anatomy</td>
+              <td>逐章拆解，适合系统阅读</td>
+              <td><a href="https://github.com/ChenYu1991ppak/deepseek-harness-anatomy">ChenYu1991ppak/deepseek-harness-anatomy</a></td>
+            </tr>
+            <tr>
+              <td>dsh-harness-tutorial</td>
+              <td>仓库地图、模块依赖与源码拆解教程</td>
+              <td><a href="https://github.com/yanhua1010/dsh-harness-tutorial">yanhua1010/dsh-harness-tutorial</a></td>
+            </tr>
+            <tr>
+              <td>deepseek-harness-guide</td>
+              <td>保姆级理解教程、插件系统、与主流框架对比</td>
+              <td><a href="https://github.com/JingHao-Leon/deepseek-harness-guide">JingHao-Leon/deepseek-harness-guide</a></td>
+            </tr>
+            <tr>
+              <td>InfoQ 报道</td>
+              <td>设计理念与发布背景</td>
+              <td><a href="https://www.infoq.cn/article/de9AljWc4ejW2KAyW8dD">infoq.cn</a></td>
+            </tr>
+            <tr>
+              <td>阿里云开发者社区教程</td>
+              <td>Cordis 插件内核、本地部署</td>
+              <td><a href="https://developer.aliyun.com/article/1792072">developer.aliyun.com</a></td>
+            </tr>
+            <tr>
+              <td>Gigazine 报道</td>
+              <td>v0.1 发布概览</td>
+              <td><a href="https://gigazine.net/gsc_news/en/20260814-deepseek-harness-v0-1/">gigazine.net</a></td>
+            </tr>
+            <tr>
+              <td>Open Source For You</td>
+              <td>MIT 许可与开源背景</td>
+              <td><a href="https://www.opensourceforu.com/2026/08/deepseek-open-sources-mit-licensed-harness-for-ai-coding-agents/">opensourceforu.com</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>阅读提醒</strong>
+        <p>
+          第三方分析基于不同版本，可能有出入（例如包数量、会话格式版本、安全结论）。
+          把它们当作「导览」，结论以官方仓库与你本地版本为准。
+        </p>
+      </div>
+
+      <h2>2. Harness 工程与上下文工程</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>资源</th><th>内容</th><th>链接</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Faros：Harness Engineering</td>
+              <td>Harness 子系统、Prompt→Context→Harness 演进、案例数据</td>
+              <td><a href="https://www.faros.ai/blog/harness-engineering">faros.ai/blog/harness-engineering</a></td>
+            </tr>
+            <tr>
+              <td>Harness Engineering: Anatomy, Architecture, and Evolution of Coding Agents</td>
+              <td>学术预印本，七个子系统与十一个系统的对照</td>
+              <td><a href="https://export.arxiv.org/pdf/2609.00006">arXiv 2609.00006（预印本）</a></td>
+            </tr>
+            <tr>
+              <td>Anthropic：Building Effective Agents</td>
+              <td>何时用 workflow、何时用 agent，以及与客户落地经验</td>
+              <td><a href="https://www.anthropic.com/engineering/building-effective-agents">anthropic.com/engineering</a></td>
+            </tr>
+            <tr>
+              <td>Lost in the Middle</td>
+              <td>长上下文中间信息利用率下降的经典研究</td>
+              <td><a href="https://arxiv.org/abs/2307.03172">arXiv 2307.03172</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>3. 经典论文</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>论文</th><th>为什么读</th><th>链接</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>ReAct: Synergizing Reasoning and Acting</td>
+              <td>Agent 循环的思想源头</td>
+              <td><a href="https://arxiv.org/abs/2210.03629">arXiv 2210.03629</a></td>
+            </tr>
+            <tr>
+              <td>Toolformer</td>
+              <td>模型学习何时调用工具</td>
+              <td><a href="https://arxiv.org/abs/2302.04761">arXiv 2302.04761</a></td>
+            </tr>
+            <tr>
+              <td>Reflexion</td>
+              <td>用语言反馈自我改进</td>
+              <td><a href="https://arxiv.org/abs/2303.11366">arXiv 2303.11366</a></td>
+            </tr>
+            <tr>
+              <td>CoALA: Cognitive Architectures for Language Agents</td>
+              <td>记忆、行动空间与决策过程的系统框架</td>
+              <td><a href="https://arxiv.org/abs/2309.02427">arXiv 2309.02427</a></td>
+            </tr>
+            <tr>
+              <td>MemGPT</td>
+              <td>分层记忆与虚拟上下文管理</td>
+              <td><a href="https://arxiv.org/abs/2310.08560">arXiv 2310.08560</a></td>
+            </tr>
+            <tr>
+              <td>CodeAct</td>
+              <td>用可执行代码作为 Agent 动作</td>
+              <td><a href="https://arxiv.org/abs/2402.01030">arXiv 2402.01030</a></td>
+            </tr>
+            <tr>
+              <td>SWE-bench</td>
+              <td>真实仓库 issue 修复评测基准</td>
+              <td><a href="https://arxiv.org/abs/2310.06770">arXiv 2310.06770</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>4. 框架与协议</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>项目</th><th>定位</th><th>链接</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>OpenAI Agents SDK</td><td>轻量 Agent / Handoff / Guardrails / Tracing</td><td><a href="https://openai.github.io/openai-agents-python/">openai.github.io/openai-agents-python</a></td></tr>
+            <tr><td>LangGraph</td><td>状态图编排、检查点与人工介入</td><td><a href="https://langchain-ai.github.io/langgraph/">langchain-ai.github.io/langgraph</a></td></tr>
+            <tr><td>Claude Agent SDK</td><td>编码 / 文件 / 终端 Agent 运行时</td><td><a href="https://docs.claude.com/en/api/agent-sdk/overview">docs.claude.com</a></td></tr>
+            <tr><td>Google ADK</td><td>多 Agent 开发与部署</td><td><a href="https://google.github.io/adk-docs/">google.github.io/adk-docs</a></td></tr>
+            <tr><td>PydanticAI</td><td>类型安全的 Python Agent 框架</td><td><a href="https://ai.pydantic.dev/">ai.pydantic.dev</a></td></tr>
+            <tr><td>CrewAI</td><td>角色化多 Agent 协作</td><td><a href="https://docs.crewai.com/">docs.crewai.com</a></td></tr>
+            <tr><td>AutoGen</td><td>多 Agent 对话与编排</td><td><a href="https://microsoft.github.io/autogen/">microsoft.github.io/autogen</a></td></tr>
+            <tr><td>LlamaIndex</td><td>数据连接与 RAG / 工作流</td><td><a href="https://docs.llamaindex.ai/">docs.llamaindex.ai</a></td></tr>
+            <tr><td>MCP</td><td>Agent 与工具/数据源的标准化连接</td><td><a href="https://modelcontextprotocol.io/">modelcontextprotocol.io</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>5. 术语表</h2>
+      <p class="small">按主题分组，共 70+ 条。遇到陌生词先在这里查。</p>
+
+      <h3>模型与基础</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>术语</th><th>解释</th></tr></thead>
+          <tbody>
+            <tr><td><strong>LLM</strong></td><td>大语言模型，基于 Token 序列预测的生成模型。</td></tr>
+            <tr><td><strong>Token</strong></td><td>模型处理文本的最小单位，计费与上下文预算的基本单位。</td></tr>
+            <tr><td><strong>Context Window</strong></td><td>一次请求中模型能看到的 Token 上限。</td></tr>
+            <tr><td><strong>Prompt</strong></td><td>发送给模型的输入，包括系统提示、历史与用户消息。</td></tr>
+            <tr><td><strong>System Prompt</strong></td><td>定义角色、规则与输出格式的高优先级指令。</td></tr>
+            <tr><td><strong>Temperature</strong></td><td>采样随机性参数，越低越确定。</td></tr>
+            <tr><td><strong>Function Calling</strong></td><td>模型输出结构化工具调用请求的机制。</td></tr>
+            <tr><td><strong>Structured Output</strong></td><td>用 JSON Schema 等约束模型输出格式。</td></tr>
+            <tr><td><strong>Reasoning Model</strong></td><td>在回答前进行较长内部推理的模型。</td></tr>
+            <tr><td><strong>Hallucination</strong></td><td>模型生成看似合理但不真实的内容。</td></tr>
+            <tr><td><strong>Context Rot</strong></td><td>上下文增长后，模型注意力与输出质量下降的现象。</td></tr>
+            <tr><td><strong>Lost in the Middle</strong></td><td>关键信息位于长上下文中部时利用率下降。</td></tr>
+            <tr><td><strong>Prompt Caching</strong></td><td>缓存重复前缀，降低输入成本与延迟。</td></tr>
+            <tr><td><strong>Prompt Engineering</strong></td><td>优化单次请求指令的技术。</td></tr>
+            <tr><td><strong>Context Engineering</strong></td><td>治理整个会话中进入窗口的内容。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Agent 与 Harness</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>术语</th><th>解释</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Agent</strong></td><td>模型在循环中观察、决策、执行工具以完成目标的系统。</td></tr>
+            <tr><td><strong>Agentic</strong></td><td>具备自主规划、工具使用与多步执行能力的特征。</td></tr>
+            <tr><td><strong>Harness</strong></td><td>围绕模型的运行时：上下文、工具、权限、状态、执行与观测。</td></tr>
+            <tr><td><strong>Harness Engineering</strong></td><td>把多次会话与工具编排成可靠长任务的工程实践。</td></tr>
+            <tr><td><strong>Agent Loop</strong></td><td>驱动「模型决策 → 工具执行 → 观察」的循环。</td></tr>
+            <tr><td><strong>Turn / Step</strong></td><td>Turn 是一次用户输入对应的处理；Step 是一次模型决策。</td></tr>
+            <tr><td><strong>Inbox</strong></td><td>待处理用户输入/事件的队列，支持无活跃 Agent 时持久化。</td></tr>
+            <tr><td><strong>ReAct</strong></td><td>交替推理与行动的经典 Agent 模式。</td></tr>
+            <tr><td><strong>Plan-Execute</strong></td><td>先规划步骤再执行，必要时重规划。</td></tr>
+            <tr><td><strong>Reflection</strong></td><td>生成后自检并修订的循环。</td></tr>
+            <tr><td><strong>Router</strong></td><td>按意图/条件把请求分派到不同处理者。</td></tr>
+            <tr><td><strong>Orchestrator-Workers</strong></td><td>编排者拆任务、分派给多个工作者并汇总。</td></tr>
+            <tr><td><strong>HITL</strong></td><td>Human-in-the-loop，人工审批或接管。</td></tr>
+            <tr><td><strong>Guardrails</strong></td><td>权限、审批、校验等约束机制。</td></tr>
+            <tr><td><strong>Blast Radius</strong></td><td>一次错误/攻击最多能影响的范围。</td></tr>
+            <tr><td><strong>Compaction</strong></td><td>压缩历史上下文，保留关键事实。</td></tr>
+            <tr><td><strong>Offloading</strong></td><td>把大结果写到外部存储，窗口只留引用与摘要。</td></tr>
+            <tr><td><strong>Context Isolation</strong></td><td>用子 Agent/独立窗口隔离上下文污染。</td></tr>
+            <tr><td><strong>Subagent</strong></td><td>由主 Agent 创建、拥有独立上下文的子 Agent。</td></tr>
+            <tr><td><strong>Spawn</strong></td><td>创建全新上下文的子 Agent。</td></tr>
+            <tr><td><strong>Fork (Agent)</strong></td><td>从已有会话分叉，继承上下文。</td></tr>
+            <tr><td><strong>Workflow</strong></td><td>由代码定义的固定或半固定步骤编排。</td></tr>
+            <tr><td><strong>Reliability p^n</strong></td><td>串联步骤的可靠率约等于单步可靠率的 n 次方。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>工具、权限与执行</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>术语</th><th>解释</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Tool Schema</strong></td><td>工具名称、描述与参数结构的声明。</td></tr>
+            <tr><td><strong>Tool Registry</strong></td><td>作用域化的工具注册表，决定谁能看到/调用什么。</td></tr>
+            <tr><td><strong>MCP</strong></td><td>Model Context Protocol，连接 Agent 与外部工具的协议。</td></tr>
+            <tr><td><strong>A2A</strong></td><td>Agent-to-Agent 协议，用于跨 Agent 协作。</td></tr>
+            <tr><td><strong>ACP</strong></td><td>Agent Client Protocol，客户端驱动 Agent 运行时的协议。</td></tr>
+            <tr><td><strong>SKILL.md</strong></td><td>以可发现、可渐进加载的文件组织技能/知识的约定。</td></tr>
+            <tr><td><strong>Code-as-Action</strong></td><td>让模型写代码组合工具调用，而非逐步 JSON 调用。</td></tr>
+            <tr><td><strong>Approval</strong></td><td>高风险动作执行前的人工确认。</td></tr>
+            <tr><td><strong>Sandbox</strong></td><td>隔离执行环境，限制文件、网络、进程与资源。</td></tr>
+            <tr><td><strong>MicroVM</strong></td><td>轻量虚拟机级隔离，常用于多租户代码执行。</td></tr>
+            <tr><td><strong>Workspace</strong></td><td>Agent 被允许读写的根目录，也是权限边界。</td></tr>
+            <tr><td><strong>Prompt Injection</strong></td><td>不可信内容中藏指令，劫持 Agent 行为。</td></tr>
+            <tr><td><strong>Excessive Agency</strong></td><td>Agent 拥有超出任务需要的权限或自主性。</td></tr>
+            <tr><td><strong>DLP</strong></td><td>数据防泄漏，检测并阻止敏感数据外传。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>状态、评测与运行时</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>术语</th><th>解释</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Session</strong></td><td>一次持续交互的上下文与事件集合。</td></tr>
+            <tr><td><strong>Event Sourcing</strong></td><td>以只追加事件日志作为唯一事实源。</td></tr>
+            <tr><td><strong>SessionEvent</strong></td><td>DSH 中带序号、类型化的会话事件。</td></tr>
+            <tr><td><strong>Projection</strong></td><td>从事件折叠出当前视图（消息历史、UI 状态等）。</td></tr>
+            <tr><td><strong>asOfSeq</strong></td><td>投影快照对应的已处理事件水位线。</td></tr>
+            <tr><td><strong>Checkpoint</strong></td><td>长任务的可恢复状态点。</td></tr>
+            <tr><td><strong>Resume</strong></td><td>从上次中断处继续同一会话。</td></tr>
+            <tr><td><strong>Fork (Session)</strong></td><td>从某个事件点分叉出新会话。</td></tr>
+            <tr><td><strong>Replay</strong></td><td>按记录重新执行或重演会话，用于复现。</td></tr>
+            <tr><td><strong>Trace</strong></td><td>一次任务的结构化执行记录。</td></tr>
+            <tr><td><strong>Span</strong></td><td>Trace 中一个可观测的操作单元。</td></tr>
+            <tr><td><strong>Eval</strong></td><td>评测集与评测流程。</td></tr>
+            <tr><td><strong>Golden Task</strong></td><td>有明确期望结果的基准任务。</td></tr>
+            <tr><td><strong>Outcome Oracle</strong></td><td>可执行的完成判定，如测试、编译、Schema 校验。</td></tr>
+            <tr><td><strong>LLM-as-Judge</strong></td><td>用模型按标准评分，需校准与人工复核。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>DeepSeek Harness</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>术语</th><th>解释</th></tr></thead>
+          <tbody>
+            <tr><td><strong>dsh</strong></td><td>DeepSeek Harness 的命令行入口。</td></tr>
+            <tr><td><strong>Cordis</strong></td><td>DSH 内嵌的插件 / 服务框架。</td></tr>
+            <tr><td><strong>ctx</strong></td><td>共享上下文容器，服务与事件挂载其上。</td></tr>
+            <tr><td><strong>Service</strong></td><td>挂在 ctx 上的能力接口，如 ctx.tools、ctx.sessions。</td></tr>
+            <tr><td><strong>inject</strong></td><td>插件声明依赖，服务就绪后才加载。</td></tr>
+            <tr><td><strong>Effect</strong></td><td>可逆注册，插件卸载时自动撤销。</td></tr>
+            <tr><td><strong>Bundle</strong></td><td>可分发的配置/挂载单元。</td></tr>
+            <tr><td><strong>Profile</strong></td><td>进程级装配（web / tui / headless）。</td></tr>
+            <tr><td><strong>Preset</strong></td><td>会话级组合，不同 Agent 作用域可有不同能力。</td></tr>
+            <tr><td><strong>Patch</strong></td><td>按层叠加的配置覆盖。</td></tr>
+            <tr><td><strong>Capability Seam</strong></td><td>「接口 + 实现 + 工具」的能力扩展点。</td></tr>
+            <tr><td><strong>Code Mode / PTC</strong></td><td>模型写代码编排工具调用，减少往返。</td></tr>
+            <tr><td><strong>Creator Mode</strong></td><td>检查运行时、试验插件、组合新模式。</td></tr>
+            <tr><td><strong>Ralph</strong></td><td>DSH 中的循环/持续执行工作流模式。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>6. 如何持续跟进</h2>
+      <ul>
+        <li><strong>跟官方仓库的 release / changelog</strong>，而不是只看二手文章。</li>
+        <li><strong>建立自己的评测集</strong>：新模型、新框架、新提示词都用同一批任务对比。</li>
+        <li><strong>每季度重读一遍 Harness 子系统清单</strong>，看哪些假设被推翻了。</li>
+        <li><strong>关注协议层</strong>：MCP、A2A、ACP、Skills 的演进会改变集成方式。</li>
+        <li><strong>保持怀疑</strong>：基准排名、用户量、性能数字都有语境；用可复现实验验证。</li>
+      </ul>
+
+      <div class="callout info">
+        <strong>版本与来源说明</strong>
+        <p>
+          本教程的 DeepSeek Harness 内容基于 2026 年 8–12 月的公开资料（官方仓库/文档、InfoQ、阿里云社区、
+          aik8s 源码分析、harness-anatomy 等）。DSH 为 Developer Preview，接口与目录可能变化；
+          第三方分析中的包数量、安全结论与格式版本存在差异，使用时请以当前仓库为准。
+        </p>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

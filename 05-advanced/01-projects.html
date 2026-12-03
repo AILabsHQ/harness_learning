@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>实战项目与 12 周路线 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="05-advanced/01-projects.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">05 · 进阶</div>
+        <h1>实战项目与 12 周路线</h1>
+        <p class="lede">
+          知识只有被项目压过才会变成能力。这一页给出 12 周学习节奏、五个递进项目、
+          明确的验收标准，以及一份 L1–L5 能力自评表。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 20 分钟</span>
+          <span>前置：完成 01–04 模块</span>
+          <span>难度：综合</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将获得</strong>
+        <ul>
+          <li>一条可执行的 12 周学习与输出节奏。</li>
+          <li>五个由浅入深的项目，每个都有可验证的验收标准。</li>
+          <li>一套能放进简历与面试的成果组合。</li>
+          <li>一张判断自己处在什么水平的自评表。</li>
+        </ul>
+      </div>
+
+      <h2>1. 12 周路线</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>周次</th><th>主题</th><th>产出</th><th>验收</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>第 1–2 周</td>
+              <td>基础与 Harness 原理</td>
+              <td>一张自己画的 Agent/Harness 架构图；一份术语笔记</td>
+              <td>能向同事讲清 Agent = Model + Harness、七个子系统</td>
+            </tr>
+            <tr>
+              <td>第 3–4 周</td>
+              <td>Mini Harness</td>
+              <td>可运行的 Python Agent，含 4 个工具、日志与压缩</td>
+              <td>能完成「读文件 → 修改 → 运行测试」的闭环</td>
+            </tr>
+            <tr>
+              <td>第 5–6 周</td>
+              <td>上下文、工具与安全</td>
+              <td>加入路径校验、Shell 审批、上下文压缩改进</td>
+              <td>构造注入样例，验证危险动作被拦截</td>
+            </tr>
+            <tr>
+              <td>第 7–8 周</td>
+              <td>DSH 源码与插件</td>
+              <td>一条端到端阅读笔记 + 一个自定义 Cordis 插件</td>
+              <td>能解释一条消息从入口到工具执行的路径</td>
+            </tr>
+            <tr>
+              <td>第 9–10 周</td>
+              <td>集成与评测</td>
+              <td>接入真实仓库或内部服务的 Agent + 20 条评测集</td>
+              <td>有 Trace、成功率、成本指标与回归脚本</td>
+            </tr>
+            <tr>
+              <td>第 11–12 周</td>
+              <td>生产化与复盘</td>
+              <td>权限、沙箱、预算、事故演练、项目文档</td>
+              <td>能通过本教程的生产就绪检查清单</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="small">
+        每周建议投入 8–12 小时。时间紧可以拉长到 16 周，但不要跳过「动手」与「评测」两部分。
+      </p>
+
+      <h2>2. 项目一：Mini 编程 Agent</h2>
+      <div class="cards">
+        <div class="card">
+          <span class="card-tag">难度：中</span>
+          <h3>目标</h3>
+          <p>在 Mini Harness 基础上增加代码搜索、补丁编辑与测试验证，完成一个小型仓库的真实修复任务。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">技术点</span>
+          <h3>栈</h3>
+          <p>Python、OpenAI 兼容 API、pytest、git worktree（可选）、JSONL 事件日志。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">里程碑</span>
+          <h3>步骤</h3>
+          <p>搜索工具 → diff 审批 → 测试结果回填 → 失败重试 → 最终报告。</p>
+        </div>
+      </div>
+      <p><strong>验收标准：</strong></p>
+      <ul class="checklist">
+        <li>在 5 个预设 bug 上至少修复 3 个，且测试通过。</li>
+        <li>所有写操作在独立分支或 worktree，不直接改主干。</li>
+        <li>每任务有完整事件日志，可从失败步骤回放。</li>
+        <li>有步数与费用上限，超限时优雅停止并报告。</li>
+      </ul>
+
+      <h2>3. 项目二：带引用的研究助手</h2>
+      <div class="cards">
+        <div class="card">
+          <span class="card-tag">难度：中</span>
+          <h3>目标</h3>
+          <p>给定一个问题，检索多个来源、交叉验证、输出带引用的报告；无法确认的内容必须标注不确定。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">技术点</span>
+          <h3>栈</h3>
+          <p>RAG、网页抓取、结构化摘要、来源可信度、子 Agent 隔离、引用校验。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">里程碑</span>
+          <h3>步骤</h3>
+          <p>检索 → 去重 → 证据表 → 提纲 → 写作 → 引用核对 → 不确定性标注。</p>
+        </div>
+      </div>
+      <p><strong>验收标准：</strong></p>
+      <ul class="checklist">
+        <li>报告中每个关键结论都有可点击来源。</li>
+        <li>至少 70% 的引用能对应到原文片段（自动校验）。</li>
+        <li>对相互矛盾的来源，报告明确列出分歧而不是随机选一个。</li>
+        <li>有评测集：20 个问题，人工评分准确性与引用质量。</li>
+      </ul>
+
+      <h2>4. 项目三：客服工作流 Agent</h2>
+      <div class="cards">
+        <div class="card">
+          <span class="card-tag">难度：中高</span>
+          <h3>目标</h3>
+          <p>构建一个带 Router 的客服系统：简单问题自动回答，复杂问题转专用流程，高风险操作必须审批。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">技术点</span>
+          <h3>栈</h3>
+          <p>Router、RAG、工单 API、HITL 审批、权限模型、对话状态、转人工。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">里程碑</span>
+          <h3>步骤</h3>
+          <p>意图分类 → 知识检索 → 工具调用 → 审批 → 回执 → 满意度与失败归因。</p>
+        </div>
+      </div>
+      <p><strong>验收标准：</strong></p>
+      <ul class="checklist">
+        <li>退款/改配置等高风险动作 100% 经过审批。</li>
+        <li>回答必须引用知识库条目或工单号。</li>
+        <li>转人工时有结构化交接摘要，人工无需重新问一遍。</li>
+        <li>按意图统计解决率、转人工率、错误操作率。</li>
+      </ul>
+
+      <h2>5. 项目四：沙箱数据分析 Agent</h2>
+      <div class="cards">
+        <div class="card">
+          <span class="card-tag">难度：高</span>
+          <h3>目标</h3>
+          <p>让 Agent 在隔离环境中读取只读数据、写分析代码、生成图表与结论，并解释每一步的依据。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">技术点</span>
+          <h3>栈</h3>
+          <p>容器沙箱、Python 执行、只读数据库、资源限额、图表产物、结果校验。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">里程碑</span>
+          <h3>步骤</h3>
+          <p>Schema 探索 → 查询 → 分析代码 → 图表 → 结论 → 复现实验 → 报告。</p>
+        </div>
+      </div>
+      <p><strong>验收标准：</strong></p>
+      <ul class="checklist">
+        <li>所有数据访问只读，且受行数/时间限额。</li>
+        <li>分析代码在沙箱运行，无外网、资源受限。</li>
+        <li>结论可从产物（代码、查询、图表）复现。</li>
+        <li>对样本偏差、缺失值与相关性/因果性有明确提示。</li>
+      </ul>
+
+      <h2>6. 项目五：DSH 插件与 MCP 桥接</h2>
+      <div class="cards">
+        <div class="card">
+          <span class="card-tag">难度：高</span>
+          <h3>目标</h3>
+          <p>为 DeepSeek Harness 写一个可用的插件：把内部 API 或 MCP Server 桥接成工具，并加上策略与审计。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">技术点</span>
+          <h3>栈</h3>
+          <p>TypeScript、Cordis 插件、inject、可逆注册、pre-execute hook、MCP、profile patch。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">里程碑</span>
+          <h3>步骤</h3>
+          <p>最小工具 → 权限策略 → 结果截断 → 审计事件 → 安装到 profile → 文档与示例。</p>
+        </div>
+      </div>
+      <p><strong>验收标准：</strong></p>
+      <ul class="checklist">
+        <li>插件卸载/热更新后无重复注册或残留监听。</li>
+        <li>所有高风险调用经过统一策略与审批。</li>
+        <li>工具结果有大小上限与可操作错误信息。</li>
+        <li>有 README、安装命令与至少 3 个测试用例。</li>
+      </ul>
+
+      <h2>7. 作品集建议</h2>
+      <ul>
+        <li>每个项目保留：架构图、关键代码、评测结果、失败复盘。</li>
+        <li>突出「你如何验证它做对了」，而不只是「它能做什么」。</li>
+        <li>写一篇技术复盘：一个真实失败、根因、修复与指标变化。</li>
+        <li>把可复用的部分抽成模板，但不要为了抽象而抽象。</li>
+      </ul>
+
+      <h2>8. 能力自评：L1–L5</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>等级</th><th>能力描述</th><th>典型证据</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>L1 使用者</strong></td>
+              <td>会用现成 Agent 工具完成任务，理解基本概念</td>
+              <td>能用 Claude Code / DSH 完成日常任务，能写清提示词</td>
+            </tr>
+            <tr>
+              <td><strong>L2 构建者</strong></td>
+              <td>能写单 Agent，定义工具、上下文与停止条件</td>
+              <td>Mini Harness 项目；能解释工具调用全链路</td>
+            </tr>
+            <tr>
+              <td><strong>L3 工程师</strong></td>
+              <td>能设计权限、沙箱、记忆、评测与集成方案</td>
+              <td>完成项目三/四；有评测集与 Trace 看板</td>
+            </tr>
+            <tr>
+              <td><strong>L4 架构师</strong></td>
+              <td>能设计多 Agent / 长任务运行时，权衡成本与可靠性</td>
+              <td>自研或深度定制 Harness；能解释 Fork/回放/投影</td>
+            </tr>
+            <tr>
+              <td><strong>L5 专家</strong></td>
+              <td>能定义运行时抽象、推动协议与生态、处理未知故障</td>
+              <td>读改 DSH 级代码；有开源插件/论文/生产事故复盘</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>9. 面试常见问题</h2>
+      <ol>
+        <li>如何防止 Agent 被提示注入后执行危险操作？</li>
+        <li>上下文超长时你会怎么处理？压缩会丢什么，如何避免？</li>
+        <li>如何设计 Agent 的评测集与回归门禁？</li>
+        <li>多 Agent 什么时候值得？如何控制成本与一致性？</li>
+        <li>会话日志为什么要只追加？Fork 与回放如何实现？</li>
+        <li>如何把 Agent 的权限限制在用户权限范围内？</li>
+        <li>线上成功率下降，你会如何定位？</li>
+      </ol>
+
+      <div class="quiz">
+        <b>自测：你的学习计划合理吗？</b>
+        <ol>
+          <li>你是否有至少一个项目包含「可执行的结果验证」？</li>
+          <li>你是否有可回放的轨迹，而不只是最终输出？</li>
+          <li>你能否说清自己项目里最坏情况下的爆炸半径？</li>
+        </ol>
+        <details>
+          <summary>查看建议</summary>
+          <p>
+            如果三题中有「否」，优先补：给项目加测试/校验、给 Agent 加事件日志与 Trace、给工具加权限与审批。
+            这三件事比再做一个新项目更能提升工程能力。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>12 周节奏：原理 → Mini Harness → 安全 → DSH → 集成评测 → 生产化。</li>
+          <li>五个项目覆盖编码、研究、客服、数据分析与运行时插件。</li>
+          <li>验收标准必须可验证，而不只是「能跑」。</li>
+          <li>作品集突出验证、失败复盘与指标变化。</li>
+          <li>L3 以上看的是权限、评测、集成与生产化能力。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

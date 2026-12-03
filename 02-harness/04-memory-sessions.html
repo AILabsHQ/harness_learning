@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>记忆与会话 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="02-harness/04-memory-sessions.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">02 · Harness 工程</div>
+        <h1>记忆与会话</h1>
+        <p class="lede">
+          模型没有记忆，Agent 必须有。关键不是「存多少」，而是「什么算事实、如何恢复、如何分支、如何不让记忆变质」。
+          这一页讲清会话日志、事件溯源与长期记忆的工程做法。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 20 分钟</span>
+          <span>前置：上下文工程</span>
+          <span>难度：中级</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>区分工作记忆、情景记忆、语义记忆与程序性记忆。</li>
+          <li>理解只追加会话日志、投影、回放、分支的关系。</li>
+          <li>设计可恢复的 checkpoint 与任务交接产物。</li>
+          <li>避开记忆污染、过期与无界增长三个坑。</li>
+        </ul>
+      </div>
+
+      <h2>1. 四种记忆，各司其职</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>类型</th><th>内容</th><th>生命周期</th><th>典型承载</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>工作记忆</strong></td>
+              <td>当前步骤的输入、观察、临时推理</td>
+              <td>秒级到单轮</td>
+              <td>上下文窗口、内存变量</td>
+            </tr>
+            <tr>
+              <td><strong>情景记忆</strong></td>
+              <td>做过什么、看到了什么、失败与修复</td>
+              <td>一次任务 / 会话</td>
+              <td>会话日志、checkpoint、任务文件</td>
+            </tr>
+            <tr>
+              <td><strong>语义记忆</strong></td>
+              <td>领域知识、项目规范、事实</td>
+              <td>长期，可更新</td>
+              <td>AGENTS.md、知识库、向量库、图数据库</td>
+            </tr>
+            <tr>
+              <td><strong>程序性记忆</strong></td>
+              <td>怎么做事：流程、技能、工具用法</td>
+              <td>长期，可版本化</td>
+              <td>技能文件、提示词模板、工作流定义</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        大多数 Agent 失败，不是「工作记忆不够大」，而是<strong>情景记忆没有可靠落地</strong>：
+        一旦崩溃、压缩或切换会话，任务状态就丢了。
+      </p>
+
+      <h2>2. 会话日志：把事实与投影分开</h2>
+      <p>
+        工业级 Harness 常用<strong>事件溯源（Event Sourcing）</strong>：
+        只追加、带序号的类型化事件日志是唯一事实源；模型消息历史、UI 状态、统计指标都从日志<strong>投影</strong>出来。
+      </p>
+
+      <div class="flow" aria-label="事件溯源">
+        <div class="flow-node">
+          <b>事件日志</b>
+          <span>只追加的 SessionEvent 序列，带单调序号。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent">
+          <b>投影器</b>
+          <span>把事件折叠成消息历史、UI 状态、任务进度。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <b>模型请求</b>
+          <span>从投影得到本轮上下文。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green">
+          <b>新事件</b>
+          <span>模型响应、工具结果再写回日志。</span>
+        </div>
+      </div>
+
+      <p>为什么值得这么做？</p>
+      <ul>
+        <li><strong>恢复</strong>：进程崩溃后，从日志重放即可还原状态，不依赖内存。</li>
+        <li><strong>分支（Fork）</strong>：从任意序号分叉出一个新会话，尝试不同方案，不影响原轨迹。</li>
+        <li><strong>回放</strong>：重放当时的模型输入与工具结果，复现问题。</li>
+        <li><strong>审计</strong>：谁在什么上下文下做了什么，都有事实记录。</li>
+        <li><strong>一致性</strong>：消息历史不是另一份真相，而是日志的投影，不会对不上。</li>
+      </ul>
+
+      <pre data-lang="json"><code>{"seq": 1, "type": "session/created", "ts": "2026-12-03T10:00:00Z", "data": {"workspace": "/repo"}}
+{"seq": 2, "type": "user/message", "ts": "2026-12-03T10:00:01Z", "data": {"text": "修复失败的解析器测试"}}
+{"seq": 3, "type": "agent/step", "ts": "2026-12-03T10:00:02Z", "data": {"step": 1}}
+{"seq": 4, "type": "tool/call", "ts": "2026-12-03T10:00:03Z", "data": {"name": "run_shell", "args": {"cmd": "pytest tests/test_parser.py"}}}
+{"seq": 5, "type": "tool/result", "ts": "2026-12-03T10:00:05Z", "data": {"ok": false, "summary": "3 failed", "artifact": ".agent/results/1.log"}}
+{"seq": 6, "type": "agent/step", "ts": "2026-12-03T10:00:06Z", "data": {"step": 2}}</code></pre>
+
+      <div class="callout info">
+        <strong>设计要点</strong>
+        <p>
+          事件要<strong>类型化</strong>、<strong>带序号</strong>、<strong>只追加</strong>。
+          遇到无法识别的「必需事件」时，读取方应拒绝重建，而不是静默丢弃——后者会让恢复状态悄悄错误。
+        </p>
+      </div>
+
+      <h2>3. 投影与恢复</h2>
+      <p>
+        投影器（Projection）是纯函数：给定已提交事件序列，产出某个视图的当前值。
+        常见视图包括：模型消息历史、当前任务进度、UI 的轨迹树、Token 与费用统计。
+      </p>
+      <ul>
+        <li>投影结果通常带一个「已处理到序号 N」的水位线，保证读取一致。</li>
+        <li>投影可以是增量的：启动时加载快照，再重放后续事件。</li>
+        <li>投影失败不应污染事实日志；可以从日志重新构建。</li>
+      </ul>
+
+      <h3>3.1 Checkpoint</h3>
+      <p>
+        Checkpoint 是「长任务的可恢复点」：包含任务状态、已完成/未完成列表、关键文件路径、下一步计划。
+        它不必等于完整事件日志，但必须让新的会话能够接着干。
+      </p>
+      <pre data-lang="json"><code>{
+  "goal": "修复 test_parser.py 的 3 个失败用例",
+  "status": "in_progress",
+  "constraints": ["不要修改公共接口", "必须通过全部测试"],
+  "done": ["定位到 tokenizer 对空输入的处理"],
+  "failed_attempts": [{"change": "放宽正则", "why": "导致 2 个新失败"}],
+  "next": ["修复 tokenizer 空输入分支", "运行完整测试"],
+  "artifacts": [".agent/results/1.log", "src/parser.py"]
+}</code></pre>
+
+      <h3>3.2 Fork / Resume / Replay</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>操作</th><th>含义</th><th>典型用途</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Resume</td><td>从上次中断处继续同一会话</td><td>崩溃恢复、长时间任务续跑</td></tr>
+            <tr><td>Fork</td><td>从某个事件序号分叉新会话</td><td>尝试不同方案、A/B 对比</td></tr>
+            <tr><td>Replay</td><td>按原输入重新执行，用于复现</td><td>调试、回归、审计</td></tr>
+            <tr><td>Branch</td><td>保留多条并行轨迹</td><td>多方案探索、人工对比</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>4. 长期记忆：选择存储形态</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>形态</th><th>适合</th><th>优点</th><th>风险</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>文件系统 / Git</td><td>项目规范、任务进度、代码与文档</td><td>可版本化、可审查、透明</td><td>需要组织与清理；检索靠工具</td></tr>
+            <tr><td>关系型数据库</td><td>结构化事实、用户偏好、审计记录</td><td>强一致、可查询</td><td>Schema 演进成本</td></tr>
+            <tr><td>向量库</td><td>非结构化知识的语义检索</td><td>召回灵活</td><td>相似不等于正确；过时内容难清理</td></tr>
+            <tr><td>知识图谱</td><td>实体关系、依赖、组织结构</td><td>关系推理强</td><td>构建与维护成本高</td></tr>
+            <tr><td>分层组合</td><td>生产级 Agent</td><td>各取所长</td><td>系统复杂度上升</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        对编码 Agent 而言，<strong>文件系统 + Git 往往是最好的长期记忆</strong>：
+        <code>AGENTS.md</code> 存规范，任务文件存进度，代码与提交历史存事实。
+        它天然可审查、可 diff、可回滚，比一个黑盒向量库更可控。
+      </p>
+
+      <h2>5. 记忆的生命周期</h2>
+      <p>记忆不是「写入就完事」。一个健康的记忆系统至少有四个动作：</p>
+      <div class="flow">
+        <div class="flow-node"><b>写入</b><span>只写经过验证的事实，标注来源与时间。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>检索</b><span>按任务、时间、相关性取回，而不是全量注入。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>更新 / 取代</b><span>新事实覆盖旧事实，保留历史而不是直接删除。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>衰减 / 清理</b><span>过期、低价值内容退出，控制规模。</span></div>
+      </div>
+
+      <h3>5.1 记忆污染与过期</h3>
+      <ul>
+        <li><strong>污染</strong>：把模型猜测、恶意内容、错误摘要写入长期记忆，后续任务持续被误导。</li>
+        <li><strong>过期</strong>：接口变了、约定废了，但记忆还留着，Agent 按旧规则行动。</li>
+        <li><strong>冲突</strong>：多来源记忆矛盾，模型随机选一个。</li>
+      </ul>
+      <p>应对方式：</p>
+      <ul>
+        <li>只把<strong>经过工具验证</strong>的事实写入长期记忆；推测标注为推测。</li>
+        <li>每条记忆带<strong>来源、时间、过期策略</strong>；读取时优先新鲜来源。</li>
+        <li>用「取代（supersede）」而不是「覆盖」：保留历史，标记当前有效版本。</li>
+        <li>定期审计与压缩；重要事实用代码/测试而非自然语言固化。</li>
+      </ul>
+
+      <div class="callout danger">
+        <strong>记忆投毒</strong>
+        <p>
+          如果 Agent 会从网页、Issue、用户上传文件中自动写入记忆，攻击者可以埋入恶意「事实」。
+          长期记忆的写入必须经过信任检查，读回时也要标注来源与可信度。
+        </p>
+      </div>
+
+      <h2>6. 跨会话交接</h2>
+      <p>长任务常常跨越多次会话。交接质量决定了「续跑」是接着干还是重新来过。</p>
+
+      <div class="cards">
+        <div class="card">
+          <h3>交接产物</h3>
+          <p>任务状态文件、变更摘要、未完成清单、失败尝试与原因、验证命令。</p>
+        </div>
+        <div class="card">
+          <h3>干净启动</h3>
+          <p>新会话从交接产物初始化，而不是继承一个已经腐烂的长上下文。</p>
+        </div>
+        <div class="card">
+          <h3>验证入口</h3>
+          <p>交接里必须写清「如何确认刚才的结论仍然成立」，避免基于过时状态继续。</p>
+        </div>
+      </div>
+
+      <p>
+        一个被公开讨论的实践是：初始化 Agent 先生成一份较完整的功能/任务清单，
+        后续每个任务 Agent 在干净上下文中只处理一项，完成后更新清单并退出。
+        这样每次会话都短、可控，长期进度由文件而非上下文承载。
+      </p>
+
+      <h2>7. 常见反模式</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>反模式</th><th>后果</th><th>修正</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>只把历史存在内存</td><td>崩溃即丢失</td><td>事件日志 / checkpoint 持久化</td></tr>
+            <tr><td>日志与状态双写不一致</td><td>恢复后状态错误</td><td>日志为唯一事实源，状态由投影得出</td></tr>
+            <tr><td>长期记忆无来源</td><td>无法判断可信度与时效</td><td>记录来源、时间、置信度</td></tr>
+            <tr><td>把所有对话都写进向量库</td><td>噪声大、检索差、隐私风险</td><td>写入前过滤与摘要</td></tr>
+            <tr><td>直接删除旧记忆</td><td>丢失审计与回滚能力</td><td>取代 + 保留历史</td></tr>
+            <tr><td>无界增长</td><td>成本与延迟持续上升</td><td>衰减、归档、定期压缩</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么说「消息历史是投影」而不是另一份真相？</li>
+          <li>Fork 与 Resume 的区别是什么？各自适合什么场景？</li>
+          <li>长期记忆最常见的三种失效方式是什么？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 事实只存在只追加事件日志中；消息历史由日志按规则折叠得到，避免两份状态不一致。<br>
+            2. Resume 从上次中断处继续同一会话；Fork 从某个历史点分叉新轨迹，适合尝试不同方案而不影响原轨迹。<br>
+            3. 污染（错误或恶意内容被固化）、过期（旧规则仍被使用）、冲突（多来源矛盾且无优先级）。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>四类记忆：工作、情景、语义、程序性；失败多因情景记忆不可靠。</li>
+          <li>只追加事件日志是事实源，消息历史与 UI 状态都是投影。</li>
+          <li>事件日志天然支持恢复、Fork、回放与审计。</li>
+          <li>长期记忆要可追溯、可取代、可衰减；禁止无来源写入。</li>
+          <li>跨会话交接靠结构化产物，而不是继承腐烂的长上下文。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

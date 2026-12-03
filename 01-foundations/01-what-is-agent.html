@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>什么是 Agent · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="01-foundations/01-what-is-agent.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">01 · Agent 基础</div>
+        <h1>什么是 Agent</h1>
+        <p class="lede">
+          先把概念校准。Agent 不是「更聪明的聊天机器人」，而是「能持续观察、决策、行动并承担后果的软件系统」。
+          这一页帮你建立后面所有章节都依赖的心智模型。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 15 分钟</span>
+          <span>前置：会写代码</span>
+          <span>难度：入门</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>区分 Chatbot、Workflow 与 Agent 三种系统，知道各自的边界。</li>
+          <li>用一句话定义 Agent，并解释 <code>Agent = Model + Harness</code>。</li>
+          <li>说清 Agent 的基本循环：观察、决策、行动、再观察。</li>
+          <li>判断一个需求到底该不该做成 Agent。</li>
+        </ul>
+      </div>
+
+      <h2>1. 从一个真实场景开始</h2>
+      <p>
+        假设你希望系统自动修复仓库里一个失败的测试。用户只说了一句：「修一下 <code>test_parser.py</code> 里失败的用例，
+        别改公共接口。」
+      </p>
+      <p>一个成熟的 Agent 会这样工作：</p>
+      <ol>
+        <li><strong>观察</strong>：读取目录结构，运行测试，拿到失败堆栈。</li>
+        <li><strong>决策</strong>：判断问题出在解析器实现还是测试预期，决定先看哪几个文件。</li>
+        <li><strong>行动</strong>：调用文件读取、搜索、编辑工具，修改代码。</li>
+        <li><strong>验证</strong>：再次运行测试，发现还有两个用例失败。</li>
+        <li><strong>迭代</strong>：继续定位、修改，直到测试全部通过或判断需要向人求助。</li>
+        <li><strong>交付</strong>：输出改动摘要、验证结果与剩余风险。</li>
+      </ol>
+      <p>
+        注意两件事：<strong>没有人在每一步告诉它怎么做</strong>；<strong>它真的读写了文件、运行了命令</strong>。
+        这两点把 Agent 和普通问答系统区分开了。
+      </p>
+
+      <h2>2. 三种系统：Chatbot、Workflow、Agent</h2>
+      <p>
+        行业里最实用的分类方式，不是看「用没用大模型」，而是看<strong>谁来决定下一步做什么</strong>。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>形态</th><th>谁决定控制流</th><th>典型例子</th><th>优点</th><th>局限</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Chatbot</strong></td>
+              <td>人。模型只负责单轮或多轮文本回复。</td>
+              <td>客服问答、文档问答、写作助手</td>
+              <td>简单、可预测、成本低</td>
+              <td>不能自主完成任务，能力止于「说」</td>
+            </tr>
+            <tr>
+              <td><strong>Workflow</strong></td>
+              <td>代码。流程由开发者预先写死。</td>
+              <td>ETL、审批流、RAG 检索链、固定步骤的报表生成</td>
+              <td>可控、可测、易审计</td>
+              <td>遇到未枚举的情况就卡住，需要人补流程</td>
+            </tr>
+            <tr>
+              <td><strong>Agent</strong></td>
+              <td>模型 + Harness。模型在运行时选择下一步动作，Harness 负责执行与约束。</td>
+              <td>编程 Agent、深度研究、运维排查、数据分析</td>
+              <td>能处理开放式任务，动态调整策略</td>
+              <td>非确定、成本高、需要权限与评测体系</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="flow" aria-label="自主性光谱">
+        <div class="flow-node">
+          <b>固定脚本</b>
+          <span>每一步由代码写死，模型最多做分类。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <b>Workflow</b>
+          <span>流程固定，部分节点用模型做判断。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent">
+          <b>Agent</b>
+          <span>模型在循环中选择工具与路径，Harness 约束边界。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <b>多 Agent 系统</b>
+          <span>多个 Agent 分工、交接、并行，解决更大任务。</span>
+        </div>
+      </div>
+      <p class="small">
+        自主性越高，能力上限越高，但可控性、成本与调试难度也同步上升。绝大多数业务场景落在「Workflow + 局部 Agent」的混合区间。
+      </p>
+
+      <h2>3. Agent 的定义</h2>
+      <blockquote>
+        <p>
+          Agent 是一个由模型驱动的软件系统：它能在循环中观察环境、选择并执行动作、根据结果调整策略，
+          以完成一个需要多步决策的目标。
+        </p>
+      </blockquote>
+      <p>拆开看，有五个关键词：</p>
+      <div class="cards">
+        <div class="card">
+          <h4>目标驱动</h4>
+          <p>输入是一个结果描述，而不是一组固定步骤。系统要自己决定如何逼近目标。</p>
+        </div>
+        <div class="card">
+          <h4>循环执行</h4>
+          <p>不是一问一答，而是「行动 → 观察 → 再决策」的循环，直到完成、失败或触发停止条件。</p>
+        </div>
+        <div class="card">
+          <h4>使用工具</h4>
+          <p>能读写文件、调用 API、执行命令、查询数据库。工具决定了 Agent 的能力边界。</p>
+        </div>
+        <div class="card">
+          <h4>维护状态</h4>
+          <p>跨步骤记住做过什么、看到了什么、还差什么。状态可以由上下文、会话日志或外部存储承载。</p>
+        </div>
+        <div class="card">
+          <h4>承担约束</h4>
+          <p>权限、审批、沙箱、超时与预算不是附加项，而是 Agent 能进入真实环境的前提。</p>
+        </div>
+      </div>
+
+      <h2>4. 核心公式：Agent = Model + Harness</h2>
+      <p>
+        这是 2026 年工程界最常用的拆解方式。它把「智能」和「可靠执行」分开看：
+      </p>
+
+      <div class="stack">
+        <div class="stack-layer">
+          <div class="idx">M</div>
+          <div>
+            <b>Model（模型）</b>
+            <span>负责理解、推理、生成与决策。它像一台强大的发动机，但本身无状态、不能直接操作世界。</span>
+          </div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">H</div>
+          <div>
+            <b>Harness（运行时 / 挽具）</b>
+            <span>
+              负责把模型装进一个可运行的系统：系统提示词、上下文组装、工具注册与执行、权限审批、沙箱、
+              会话日志、记忆、子 Agent、评测、UI。它决定模型「看得到什么、能做什么、做完留下什么」。
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <p>
+        为什么强调 Harness？因为同一个模型，换一套 Harness，效果可能差出几十名。
+        公开报道中，有团队在不换模型的情况下，仅通过优化 Harness，把编程 Agent 在 Terminal-Bench 2.0 上的排名从第 30 名提升到第 5 名。
+        另一组常被引用的数据是：前沿模型在 SWE-bench Verified 上的差距已缩小到约 5 个百分点，
+        而端到端任务的成功率差异，很大一部分来自上下文管理、工具设计与验证闭环。
+      </p>
+
+      <div class="callout info">
+        <strong>一句话记忆</strong>
+        <p>
+          模型决定「可能做什么」，Harness 决定「实际能做成什么」。学 Agent 开发，80% 的功夫在 Harness。
+        </p>
+      </div>
+
+      <h2>5. Agent 的基本循环</h2>
+      <p>无论实现多复杂，最小闭环都可以抽象成下面五步：</p>
+
+      <div class="flow" aria-label="Agent 基本循环">
+        <div class="flow-node">
+          <b>1. 组装上下文</b>
+          <span>系统提示词、工具定义、记忆、历史、当前观察。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent">
+          <b>2. 模型决策</b>
+          <span>生成下一步：回答、调用工具，或请求澄清。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <b>3. 执行动作</b>
+          <span>经过权限、审批、沙箱、超时后真正执行工具。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <b>4. 记录结果</b>
+          <span>把动作与观察写回状态，形成可回放的事实。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green">
+          <b>5. 判断停止</b>
+          <span>完成、失败、超步数、超预算或需要人工介入。</span>
+        </div>
+      </div>
+
+      <pre data-lang="pseudo"><code>state = initial_state(goal)
+
+while not state.done and state.steps &lt; MAX_STEPS:
+    context = assemble(system_prompt, tools, memory, history, state.observations)
+    action = model.decide(context)
+
+    if action.type == "final":
+        state.done = True
+        return action.answer
+
+    if action.type == "tool_call":
+        result = harness.execute(action, policy=state.policy)
+        state.record(action, result)
+
+    if harness.should_stop(state):
+        break
+
+return state.summary()</code></pre>
+
+      <p>
+        这段伪代码只有二十行，却包含了 Agent 工程的全部关键问题：
+        <strong>上下文怎么组装</strong>、<strong>工具怎么定义与执行</strong>、<strong>状态怎么记录</strong>、
+        <strong>什么时候停</strong>。后面的 Harness 篇会逐项展开。
+      </p>
+
+      <h2>6. Agent 由哪些部分组成</h2>
+      <p>一个可用的 Agent 通常包含以下七类组件。现在只需知道它们存在，后续章节会逐一深入。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>组件</th><th>解决的问题</th><th>常见实现</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>模型</strong></td><td>理解与决策</td><td>通用大模型、推理模型、小模型路由</td></tr>
+            <tr><td><strong>指令</strong></td><td>角色、边界、输出规范</td><td>系统提示词、技能文件、任务模板</td></tr>
+            <tr><td><strong>工具</strong></td><td>与外部世界交互</td><td>函数调用、MCP、代码执行、CLI</td></tr>
+            <tr><td><strong>记忆 / 状态</strong></td><td>跨步骤保持信息</td><td>上下文窗口、会话日志、文件、数据库、向量库</td></tr>
+            <tr><td><strong>规划</strong></td><td>拆解任务、选择路径</td><td>ReAct、计划-执行、反思、路由</td></tr>
+            <tr><td><strong>护栏</strong></td><td>防止越权与错误扩散</td><td>权限、审批、沙箱、输入输出校验</td></tr>
+            <tr><td><strong>观测</strong></td><td>知道发生了什么、为什么失败</td><td>Trace、日志、指标、回放、评测集</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        下一节 <a href="03-agent-architecture.html">Agent 架构与模式</a> 会把这些组件组合成几种经典架构；
+        <a href="../02-harness/01-harness-overview.html">Harness 总览</a> 则从运行时角度重新组织它们。
+      </p>
+
+      <h2>7. Agent 与常见概念的边界</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>概念</th><th>核心问题</th><th>与 Agent 的关系</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>RAG</td>
+              <td>如何把外部知识放进上下文</td>
+              <td>是 Agent 的一种能力/工具，不等于 Agent。Agent 可以决定何时检索、检索什么。</td>
+            </tr>
+            <tr>
+              <td>Workflow 编排</td>
+              <td>如何按固定顺序执行多个步骤</td>
+              <td>是 Agent 的骨架之一。生产系统常用 Workflow 包住若干 Agent 节点。</td>
+            </tr>
+            <tr>
+              <td>Function Calling</td>
+              <td>模型如何输出结构化工具调用</td>
+              <td>是 Agent 的底层机制，只解决「表达动作」，不解决权限、执行与循环。</td>
+            </tr>
+            <tr>
+              <td>自动化脚本</td>
+              <td>如何稳定重复执行已知流程</td>
+              <td>确定性场景优先用脚本。Agent 适合脚本写不尽的开放式任务。</td>
+            </tr>
+            <tr>
+              <td>多 Agent</td>
+              <td>如何拆分复杂任务与上下文</td>
+              <td>是 Agent 的扩展形态，不是默认答案。大多数场景单 Agent 足够。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>8. 什么时候不该用 Agent</h2>
+      <p>这是比「怎么用 Agent」更重要的问题。以下情况应优先考虑普通代码或 Workflow：</p>
+      <ul>
+        <li><strong>流程完全确定</strong>：步骤固定、输入输出明确，用脚本更快、更便宜、更可靠。</li>
+        <li><strong>错误代价极高且不可逆</strong>：例如直接操作生产数据库、资金转账。至少要先加人工审批与事务边界。</li>
+        <li><strong>无法验证结果</strong>：没有测试、没有对照、没有人工复核，Agent 的错误会静默累积。</li>
+        <li><strong>任务太短且一次性</strong>：一句提示就能解决的事，套 Agent 循环只会增加成本与延迟。</li>
+        <li><strong>数据与权限边界不清</strong>：在没想好「它能碰什么」之前，不要让 Agent 进入真实环境。</li>
+      </ul>
+
+      <div class="callout warn">
+        <strong>可靠性会复利衰减</strong>
+        <p>
+          如果一个步骤的可靠率是 95%，连续 20 步端到端只剩约 36%（0.95²⁰ ≈ 0.358）。
+          这就是为什么 Harness 里大量工程投入在「减少步数、增加验证、失败可恢复」上，
+          而不是单纯换更强的模型。
+        </p>
+      </div>
+
+      <h2>9. 2026 年的行业共识</h2>
+      <ul>
+        <li><strong>模型差距在缩小，Harness 差距在放大。</strong> 基准分数趋同后，上下文管理、工具质量、验证闭环成为胜负手。</li>
+        <li><strong>简单优先。</strong> 能用一次模型调用解决的，不要上 Agent；能用固定 Workflow 的，不要上自主循环。</li>
+        <li><strong>可靠性来自约束。</strong> 权限、沙箱、超时、预算、人工审批不是保守，而是让 Agent 能被放心使用的前提。</li>
+        <li><strong>可观测性是开发的一部分。</strong> 没有 Trace 和回放，几乎无法调试一个多步 Agent。</li>
+        <li><strong>Harness 正在平台化。</strong> 插件、技能、协议（MCP/A2A/ACP）让 Agent 运行时逐渐像操作系统一样可扩展。</li>
+      </ul>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么说「模型是发动机，Harness 是整台机器」？</li>
+          <li>一个 RAG 问答系统在什么条件下可以被称为 Agent？</li>
+          <li>如果一个任务有 30 个固定步骤、每步都可脚本化，你会用 Agent 吗？为什么？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 模型只提供推理与生成能力，本身无状态、不能执行动作；Harness 负责上下文、工具、权限、状态与验证，决定能力能否稳定落地。<br>
+            2. 当系统能自主决定是否检索、检索什么、检索后是否继续行动，并在循环中使用工具完成目标时，RAG 成为它的一个工具，系统才接近 Agent。<br>
+            3. 不会。固定流程优先用脚本或 Workflow，更可控、更便宜、更易测试；Agent 的价值在开放式决策，不在重复执行。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>Agent 的本质是「模型在循环中决策，Harness 负责执行与约束」。</li>
+          <li>自主性是一个光谱：脚本 → Workflow → Agent → 多 Agent，能力与风险同步上升。</li>
+          <li>先问「该不该用 Agent」，再问「怎么用」。确定性场景优先用代码。</li>
+          <li>Reliability 会复利衰减，减少步数、增加验证与恢复能力比换模型更有效。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

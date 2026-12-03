@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>源码阅读路线 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="03-deepseek-harness/03-code-reading.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">03 · DeepSeek Harness</div>
+        <h1>源码阅读路线</h1>
+        <p class="lede">
+          一个两百多个包的 monorepo，最忌讳从第一行读到最后一行。正确方法是沿一条用户消息走完全程，
+          每到一个模块只回答一个明确问题。这一页给出八步路线与端到端调用链。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 30 分钟</span>
+          <span>前置：插件化架构</span>
+          <span>难度：进阶</span>
+        </div>
+      </header>
+
+      <div class="callout warn">
+        <strong>版本敏感提示</strong>
+        <p>
+          源码路径、模块名与 API 均可能随 DSH 版本变化。本页给出的是<strong>阅读方法</strong>与<strong>结构性理解</strong>，
+          具体标识符请以你克隆的版本为准。遇到对不上的地方，优先相信仓库与官方文档。
+        </p>
+      </div>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>用八步路线从启动读到 UI，而不是陷入包海。</li>
+          <li>追踪一条用户消息从入口到模型、工具、会话的完整路径。</li>
+          <li>理解 Agent Loop 中 turn / step / inbox 的语义。</li>
+          <li>用 <code>--dump-config</code>、rg 与调试器验证你的理解。</li>
+        </ul>
+      </div>
+
+      <h2>1. 开始之前：准备三个问题</h2>
+      <p>不要空手读源码。先写下你真正想回答的问题，例如：</p>
+      <ul>
+        <li>用户输入后，系统在什么时候、由谁组装系统提示词与工具 Schema？</li>
+        <li>工具调用在哪个环节经过权限与审批？</li>
+        <li>模型消息历史是如何从会话事件派生出来的？</li>
+        <li>Fork 一个会话时，哪些事件会被复制，哪些会被重算？</li>
+      </ul>
+      <p>
+        带着问题读，你会发现大部分包可以暂时跳过；没有问题，就会在 200 个包里迷路。
+      </p>
+
+      <h2>2. 八步阅读路线</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>步骤</th><th>读哪里</th><th>只回答一个问题</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td><code>docs/architecture</code>、<code>docs/subsystems</code></td><td>官方如何描述整体分层与关键概念？</td></tr>
+            <tr><td>2</td><td><code>vendor/</code> 中的 Cordis 原语</td><td>Context、Service、plugin、inject、effect、事件派发如何工作？</td></tr>
+            <tr><td>3</td><td><code>apps/cli</code> + <code>packages/boot/app-boot</code></td><td>命令如何解析，Profile 如何变成实际插件树？</td></tr>
+            <tr><td>4</td><td><code>packages/bundle/base</code></td><td>默认发行版到底装了哪些能力？</td></tr>
+            <tr><td>5</td><td><code>packages/core/agent</code> + <code>core/agent-loop</code></td><td>一次 turn / step 如何驱动模型与工具？</td></tr>
+            <tr><td>6</td><td><code>packages/core/session</code></td><td>事件如何写入、如何投影、如何恢复与 Fork？</td></tr>
+            <tr><td>7</td><td><code>packages/core/tools</code> + <code>core/system-prompt</code></td><td>工具如何注册与执行？提示词如何装配？</td></tr>
+            <tr><td>8</td><td>能力缝与 <code>packages/client</code></td><td>文件、Shell、子 Agent、UI 如何接进来？</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>步骤 1：先读官方文档</h3>
+      <p>
+        官方 <code>docs/</code> 通常包含 architecture、subsystems、cordis-tutorial。
+        先建立术语表：ctx、service、plugin、inject、profile、bundle、preset、session event、projection、turn、step。
+        术语不清，读代码会反复卡住。
+      </p>
+
+      <h3>步骤 2：读 Cordis 原语</h3>
+      <p>先看四件事，不必读完整框架：</p>
+      <ul>
+        <li><strong>Context</strong>：共享容器，服务挂在其上。</li>
+        <li><strong>Service</strong>：如何注册、如何被 inject 依赖、生命周期如何管理。</li>
+        <li><strong>plugin / apply</strong>：插件入口、依赖声明、加载顺序。</li>
+        <li><strong>effect / 事件</strong>：可逆注册，以及 <code>on</code> / <code>emit</code> / <code>serial</code> / <code>waterfall</code> 的派发语义。</li>
+      </ul>
+      <p class="small">
+        这一步的目标不是背 API，而是知道「某个能力是怎么挂上去、又怎么被撤下来的」。
+      </p>
+
+      <h3>步骤 3：从 CLI 到实际插件树</h3>
+      <p>沿 <code>apps/cli</code> 的命令解析进入 <code>packages/boot/app-boot</code>，重点看：</p>
+      <ul>
+        <li>Profile 从哪里加载，bundle 有序列表如何解析。</li>
+        <li>patch 如何按 id 定位并替换 / 插入配置。</li>
+        <li>插件何时被 mount，<code>inject</code> 未满足时如何等待。</li>
+        <li>最后得到的实际装配树是什么样（对照 <code>--dump-config</code>）。</li>
+      </ul>
+
+      <h3>步骤 4：看默认发行版包含什么</h3>
+      <p>
+        <code>bundle/base</code> 是默认产品组合，<code>bundle/web-app</code> 与 <code>bundle/headless</code> 是不同 profile。
+        读 bundle 配置比读源码更快建立「有哪些能力」的地图。
+      </p>
+
+      <h3>步骤 5：Agent 与 Agent Loop</h3>
+      <p>
+        <code>core/agent</code> 定义 <code>Agent</code> 接口、活跃 Agent 注册表与 <code>agent/*</code> 事件；
+        <code>core/agent-loop</code> 是默认驱动器，实现该接口，通过 <code>ctx.agentLoop</code> 暴露，可整体替换。
+      </p>
+      <p>阅读时重点回答：</p>
+      <ul>
+        <li><strong>turn 与 step 的区别</strong>：一次用户输入通常对应一个 turn，内部可能有多个 step（每次模型决策 + 工具执行）。</li>
+        <li><strong>inbox</strong>：用户输入如何排队；没有活跃 Agent 时，待处理输入如何被持久化与读取。</li>
+        <li><strong>事件</strong>：<code>agent/request</code>、步骤状态、验证、续跑分别何时触发。</li>
+        <li><strong>启动 / 关闭语义</strong>：初始化失败如何回滚；关闭时如何取消并等待当前工作。</li>
+      </ul>
+
+      <pre data-lang="ts"><code>// 最小闭环的直觉（伪代码，非仓库实际实现）
+async function runTurn(agent, input) {
+  agent.inbox.push(input)
+
+  for (let step = 0; step &lt; agent.maxSteps; step++) {
+    const request = await buildRequest(agent)     // 系统提示词 + 工具 + 历史投影
+    const response = await ctx.llm.complete(request)
+    await ctx.sessions.append(agent.session, { type: 'agent/response', data: response })
+
+    if (!response.toolCalls?.length) return response
+
+    for (const call of response.toolCalls) {
+      const result = await ctx.tools.execute(call, agent.scope)
+      await ctx.sessions.append(agent.session, { type: 'tool/result', data: result })
+    }
+  }
+  throw new Error('max steps exceeded')
+}</code></pre>
+
+      <h3>步骤 6：会话与投影</h3>
+      <p>
+        读 <code>core/session</code> 时，重点不是存储细节，而是语义：
+      </p>
+      <ul>
+        <li>事件类型如何定义、如何扩展（声明合并）。</li>
+        <li>模型消息历史如何从事件派生，而不是单独保存。</li>
+        <li>序号、水位线、必需事件的处理。</li>
+        <li>Fork 时复制哪些事件、如何重新编号、如何避免污染原会话。</li>
+      </ul>
+
+      <h3>步骤 7：工具与系统提示词</h3>
+      <p>
+        <code>core/tools</code> 是作用域化注册表 + 执行流水线；<code>core/system-prompt</code> 负责片段、变量与工具 Schema 的装配。
+        重点看：工具在哪一层做参数校验、权限检查、审批拦截、超时与结果格式化。
+      </p>
+
+      <h3>步骤 8：能力缝与客户端</h3>
+      <p>
+        最后再看 <code>fs</code>、<code>shell</code>、<code>sandbox</code>、<code>subagent</code>、<code>mcp</code> 等能力缝，
+        以及 <code>apps/web</code> + <code>packages/client</code>。UI 是叶子，先读它容易把 Agent Runtime 误读成聊天应用。
+      </p>
+
+      <h2>3. 一条用户消息的端到端路径</h2>
+      <p>把八步串起来，下面是一次交互的典型路径（抽象示意）：</p>
+
+      <div class="timeline">
+        <div class="timeline-item"><b>1. 入口接收</b><span>CLI / Web / ACP 接收输入，完成鉴权、工作区选择、会话创建或恢复。</span></div>
+        <div class="timeline-item"><b>2. 输入入队</b><span>用户消息写入会话事件，并进入 Agent 的 inbox。</span></div>
+        <div class="timeline-item"><b>3. 创建 / 唤醒 Agent</b><span>Agent Loop 取出待处理输入，开始一个 turn。</span></div>
+        <div class="timeline-item"><b>4. 组装请求</b><span>系统提示词插件装配指令；工具插件提供 Schema；会话投影给出消息历史。</span></div>
+        <div class="timeline-item"><b>5. 调用模型</b><span>经 <code>ctx.llm</code> 适配器请求模型；请求与响应写入会话事件。</span></div>
+        <div class="timeline-item"><b>6. 解析动作</b><span>若为最终答复，结束 turn；若为工具调用，进入执行流水线。</span></div>
+        <div class="timeline-item"><b>7. 工具流水线</b><span>参数校验 → pre-execute hooks → 权限 / 审批 → 沙箱 → 超时 → 执行。</span></div>
+        <div class="timeline-item"><b>8. 结果回填</b><span>工具结果写入会话事件；投影更新；进入下一个 step。</span></div>
+        <div class="timeline-item"><b>9. 循环或结束</b><span>直到最终答复、触发停止条件、失败或等待人工。</span></div>
+        <div class="timeline-item"><b>10. 展示与持久化</b><span>客户端从事件流订阅轨迹；会话日志落盘，可恢复 / Fork / 回放。</span></div>
+      </div>
+
+      <h2>4. 工具调用在源码中的关键检查点</h2>
+      <p>阅读工具相关代码时，按这张表逐项确认「有没有、在哪一层」：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>检查点</th><th>应回答的问题</th><th>没找到时的风险</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>工具可见性</td><td>哪些工具对当前 Agent 作用域可见？</td><td>工具过载、越权可见</td></tr>
+            <tr><td>Schema 校验</td><td>参数类型、范围、额外字段是否拒绝？</td><td>注入参数、路径穿越</td></tr>
+            <tr><td>pre-execute hooks</td><td>谁能在执行前拦截或修改？</td><td>缺少审计或策略点</td></tr>
+            <tr><td>权限 / 审批</td><td>危险动作是否需人工确认？</td><td>不可逆操作失控</td></tr>
+            <tr><td>沙箱</td><td>文件、网络、进程如何限制？</td><td>逃逸、横向移动</td></tr>
+            <tr><td>超时与限额</td><td>时长、输出、资源上限在哪设？</td><td>卡死、上下文爆炸</td></tr>
+            <tr><td>结果记录</td><td>结果如何截断、落盘、写入事件？</td><td>无法回放与审计</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>5. 会话事件与投影：读代码时的样例</h2>
+      <pre data-lang="json"><code>{"seq": 101, "type": "user/message", "data": {"text": "修复 tokenizer 空输入崩溃"}}
+{"seq": 102, "type": "agent/turn-started", "data": {"turn": 7}}
+{"seq": 103, "type": "llm/request", "data": {"model": "deepseek-chat", "contextRef": "snapshot-101"}}
+{"seq": 104, "type": "llm/response", "data": {"toolCalls": [{"name": "read_file", "args": {"path": "src/tokenizer.py"}}]}}
+{"seq": 105, "type": "tool/call", "data": {"name": "read_file", "policy": "allow"}}
+{"seq": 106, "type": "tool/result", "data": {"ok": true, "artifact": null, "summary": "42 lines"}}
+{"seq": 107, "type": "agent/step-finished", "data": {"step": 2}}</code></pre>
+
+      <p>
+        注意：<code>llm/request</code> 只存引用或快照标识，避免把巨大上下文重复写多份；
+        消息历史由投影从这些事件重建。具体字段以实际版本为准。
+      </p>
+
+      <h2>6. Fork / Resume / Replay 的阅读要点</h2>
+      <ul>
+        <li><strong>Fork</strong>：从某个 <code>seq</code> 复制前缀事件，生成新会话；后续事件独立编号。要确认副作用（文件写入）是否也隔离。</li>
+        <li><strong>Resume</strong>：加载会话快照 + 重放尾部事件，重建 Agent 状态与待处理队列。</li>
+        <li><strong>Replay</strong>：重新执行模型请求还是复用已记录响应？两者语义不同，读代码时要分清。</li>
+        <li><strong>幂等</strong>：重放时工具调用是否会再次产生副作用？有没有幂等键或 dry-run 模式？</li>
+      </ul>
+
+      <div class="callout danger">
+        <strong>最容易忽略的问题</strong>
+        <p>
+          Fork 或 Replay 一个包含写文件、发消息、调用支付接口的会话，可能<strong>重复产生真实副作用</strong>。
+          读代码时务必确认：回放是「只读重演」还是「重新执行」。这直接决定你能不能安全地调试生产会话。
+        </p>
+      </div>
+
+      <h2>7. 阅读技巧</h2>
+      <pre data-lang="bash"><code># 打印实际装配树，先知道加载了什么
+pnpm dsh --profile web --dump-config
+
+# 找服务注册与注入点
+rg "ctx\.tools|ctx\.sessions|ctx\.agentLoop" packages -g '*.ts'
+rg "inject\s*=" packages -g '*.ts'
+
+# 找事件定义与监听
+rg "tools/pre-execute|agent/request|session/created" packages -g '*.ts'
+
+# 找工具执行流水线
+rg "executeTool|preExecute|approval|sandbox" packages/core -g '*.ts'</code></pre>
+      <ul>
+        <li><strong>从 inject 反推依赖图</strong>：谁依赖谁，一目了然。</li>
+        <li><strong>从事件名反推流程</strong>：事件词汇表往往就是架构图。</li>
+        <li><strong>用断点验证</strong>：在工具执行与事件写入处下断点，比读十遍代码有效。</li>
+        <li><strong>对照 examples</strong>：一个最小 headless 示例能帮你排除大量无关配置。</li>
+      </ul>
+
+      <h2>8. 常见误读</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>误读</th><th>实际情况</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>把 Web UI 当核心</td><td>UI 是叶子；核心在 core 包与 Cordis 插件树。</td></tr>
+            <tr><td>把 Agent Loop 当不可替换的引擎</td><td>它实现 Agent 接口，可被整体替换；扩展应依赖接口。</td></tr>
+            <tr><td>以为消息历史单独存储</td><td>消息历史从会话事件投影得到。</td></tr>
+            <tr><td>以为配置只有一层</td><td>Profile / Bundle / Preset / Patch 多层叠加。</td></tr>
+            <tr><td>以为插件加载顺序随意</td><td>由 bundle 顺序与 inject 依赖共同决定。</td></tr>
+            <tr><td>以为回放一定安全</td><td>可能重新执行有副作用的工具，需要幂等或只读模式。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么推荐先读 Cordis 原语，再读 Agent Loop？</li>
+          <li>一次用户输入通常对应几个 turn、几个 step？</li>
+          <li>读工具执行代码时，最应该优先确认哪三个检查点？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. Agent Loop 建立在服务注册、依赖注入与可逆副作用之上；不理解这些原语，会把插件装配误读成普通函数调用链。<br>
+            2. 通常一个 turn；内部有多个 step，每个 step 是一次模型决策（可能包含多个工具调用）与观察。<br>
+            3. 参数校验、权限/审批、沙箱与超时；此外还要确认结果如何写入会话事件。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>带着问题读，沿一条消息走完全程，不要扫包。</li>
+          <li>八步路线：文档 → Cordis → 启动 → bundle → agent/loop → session → tools/prompt → 能力缝/UI。</li>
+          <li>turn 是用户输入单位，step 是模型决策单位；inbox 承载待处理输入。</li>
+          <li>会话事件是事实源，消息历史是投影；Fork/Replay 要警惕重复副作用。</li>
+          <li>用 <code>--dump-config</code>、rg 的 inject/事件搜索与断点验证理解。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

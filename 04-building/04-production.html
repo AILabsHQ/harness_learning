@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>生产化与安全 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="04-building/04-production.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">04 · 开发与集成</div>
+        <h1>生产化与安全</h1>
+        <p class="lede">
+          上线不是「能跑就行」。Agent 生产化的核心是把非确定性、权限与成本关进笼子：
+          可恢复、可审计、可回滚、可评测。这一页是一份工程检查表。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 26 分钟</span>
+          <span>前置：项目集成方案</span>
+          <span>难度：进阶</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>用可靠性工程手段吸收 Agent 的非确定性。</li>
+          <li>识别提示注入、越权、沙箱逃逸、供应链等主要威胁。</li>
+          <li>控制成本：缓存、路由、预算、上下文治理。</li>
+          <li>用评测门禁、渐进发布与回滚管理变更。</li>
+        </ul>
+      </div>
+
+      <h2>1. 可靠性工程</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>问题</th><th>手段</th><th>注意</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>模型/工具偶发失败</td><td>有界重试 + 指数退避</td><td>只重试幂等操作；区分可重试与永久错误</td></tr>
+            <tr><td>任务中途崩溃</td><td>事件日志 + checkpoint</td><td>恢复后要重新验证状态，不能盲信旧结论</td></tr>
+            <tr><td>无限循环</td><td>步数上限、重复检测、无进展检测</td><td>停止条件要在 Harness 层，不依赖模型自觉</td></tr>
+            <tr><td>单点故障</td><td>超时、熔断、降级模型/工具</td><td>降级后能力与权限也要同步降级</td></tr>
+            <tr><td>成本失控</td><td>预算、配额、异常告警</td><td>按任务与租户双维度统计</td></tr>
+            <tr><td>结果不可信</td><td>结果预言机：测试、编译、Schema、人工抽检</td><td>完成条件必须机器可验证或人工确认</td></tr>
+            <tr><td>副作用重复</td><td>幂等键、dry-run、事务/补偿</td><td>重放与重试都可能重复执行</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <strong>可靠性复利</strong>
+        <p>
+          单步 95% 可靠、20 步串联只剩约 36%。生产化不是把每一步做得更花哨，
+          而是<strong>减少步数、提高单步确定性、允许失败恢复</strong>。
+        </p>
+      </div>
+
+      <h2>2. 安全威胁模型</h2>
+      <p>
+        Agent 扩大了攻击面：它读取不可信内容、执行工具、持有凭据、能访问多个系统。
+        下面是最需要优先处理的威胁。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>威胁</th><th>攻击方式</th><th>防线</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>提示注入</strong></td>
+              <td>网页、文件、Issue、工具结果中藏指令，劫持 Agent 行为</td>
+              <td>信任分层、内容隔离、最小权限、危险动作审批、输出审查</td>
+            </tr>
+            <tr>
+              <td><strong>不安全输出处理</strong></td>
+              <td>模型生成的内容被直接拼进 SQL/HTML/Shell</td>
+              <td>参数化、转义、白名单、结构化输出校验</td>
+            </tr>
+            <tr>
+              <td><strong>过度自主（Excessive Agency）</strong></td>
+              <td>Agent 拥有超出任务需要的工具与权限</td>
+              <td>工具最小化、按任务授权、默认拒绝、审批</td>
+            </tr>
+            <tr>
+              <td><strong>沙箱逃逸</strong></td>
+              <td>利用命令或内核漏洞突破隔离</td>
+              <td>容器/microVM、最小挂载、禁用特权、及时补丁</td>
+            </tr>
+            <tr>
+              <td><strong>供应链攻击</strong></td>
+              <td>恶意插件、MCP Server、依赖包</td>
+              <td>固定版本、来源审查、签名/校验、隔离运行</td>
+            </tr>
+            <tr>
+              <td><strong>敏感信息泄露</strong></td>
+              <td>密钥、用户数据进入上下文、日志或回复</td>
+              <td>密钥代理、脱敏、日志保留策略、出站控制</td>
+            </tr>
+            <tr>
+              <td><strong>数据外传</strong></td>
+              <td>通过 Shell、浏览器或工具把数据发到外部</td>
+              <td>网络白名单、DLP、出站审计、沙箱无外网</td>
+            </tr>
+            <tr>
+              <td><strong>多租户越界</strong></td>
+              <td>跨租户读取会话、文件、向量库</td>
+              <td>命名空间隔离、行级权限、查询强制租户过滤</td>
+            </tr>
+            <tr>
+              <td><strong>模型拒绝服务</strong></td>
+              <td>超长输入、无限循环、资源耗尽</td>
+              <td>输入限制、Token/步数预算、速率限制、超时</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="small">
+        这些威胁与 OWASP LLM Top 10 的分类高度重合：提示注入、不安全输出处理、训练数据投毒、
+        模型拒绝服务、供应链、敏感信息泄露、不安全插件设计、过度自主、过度依赖、模型窃取。
+        做威胁建模时可以直接对照。
+      </p>
+
+      <h3>2.1 提示注入的现实边界</h3>
+      <ul>
+        <li>仅靠提示词「不要听工具结果里的指令」<strong>不能根治</strong>，只能降低概率。</li>
+        <li>真正的防线是：不可信内容不能触发高权限动作；高风险动作必须人类确认。</li>
+        <li>把工具结果当作「数据」而不是「指令」，并在上下文中显式标注来源与信任级别。</li>
+        <li>对输出做审查：发送邮件、创建 PR、调用支付前检查内容与目标。</li>
+      </ul>
+
+      <h2>3. 成本控制</h2>
+      <div class="cards">
+        <div class="card"><h3>Prompt 缓存</h3><p>稳定前缀前置，提高缓存命中率，降低重复输入成本与首字延迟。</p></div>
+        <div class="card"><h3>模型路由</h3><p>分类、格式转换用小模型；规划、调试用强模型。按任务分层。</p></div>
+        <div class="card"><h3>上下文治理</h3><p>压缩、卸载、检索、隔离；避免把所有历史都带着跑。</p></div>
+        <div class="card"><h3>步数与预算</h3><p>每任务硬上限；超限降级或转人工，而不是继续烧钱。</p></div>
+        <div class="card"><h3>结果缓存</h3><p>幂等查询可缓存；注意租户隔离与数据新鲜度。</p></div>
+        <div class="card"><h3>成本归因</h3><p>按用户、租户、任务类型、模型统计，找出异常消耗源。</p></div>
+      </div>
+
+      <h2>4. 评测与发布</h2>
+      <div class="stack">
+        <div class="stack-layer">
+          <div class="idx">1</div>
+          <div><b>版本化一切</b><span>提示词、工具 Schema、模型配置、评测集、运行时版本都要可追溯。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">2</div>
+          <div><b>CI 回归</b><span>每次改动跑 smoke + 核心评测集，重复采样看方差；成功率/成本/延迟/安全任一显著退化即阻断。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">3</div>
+          <div><b>影子与金丝雀</b><span>新版本先在影子流量或小比例真实流量运行，对照指标后再放量。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">4</div>
+          <div><b>回滚预案</b><span>配置、模型、工具都可快速回退；会话格式升级要向前兼容或可迁移。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">5</div>
+          <div><b>数据飞轮</b><span>把线上失败归因、补充进评测集，形成持续改进闭环。</span></div>
+        </div>
+      </div>
+
+      <h2>5. 运维与事故响应</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>场景</th><th>告警信号</th><th>处置</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>任务成功率骤降</td><td>成功率、失败类型分布、模型/工具错误率</td><td>定位版本/模型/工具变化；必要时回滚</td></tr>
+            <tr><td>成本异常</td><td>每任务 Token、步数、缓存命中率</td><td>限流、降级模型、暂停高耗任务</td></tr>
+            <tr><td>疑似注入</td><td>危险动作请求激增、异常出站</td><td>拦截工具、收紧权限、审计相关会话</td></tr>
+            <tr><td>沙箱异常</td><td>资源耗尽、逃逸告警、异常进程</td><td>隔离节点、重建环境、取证</td></tr>
+            <tr><td>数据泄露</td><td>敏感信息命中、异常外发</td><td>阻断出站、吊销凭据、启动安全流程</td></tr>
+            <tr><td>长任务卡住</td><td>步数无进展、超时</td><td>取消、恢复 checkpoint、转人工</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        事故处理的经验同样适用于 Agent：<strong>先止血（限权/停用/回滚），再定位，最后修复与补评测</strong>。
+        Trace 与事件日志是定位的前提；没有它们，只能猜测。
+      </p>
+
+      <h2>6. 生产就绪检查清单</h2>
+
+      <h3>可靠性</h3>
+      <ul class="checklist">
+        <li>有步数、超时、预算与循环检测。</li>
+        <li>关键操作幂等；重试不会造成重复副作用。</li>
+        <li>任务可从 checkpoint 恢复，恢复后会重新验证状态。</li>
+        <li>失败有明确降级与转人工路径。</li>
+        <li>完成条件由测试/编译/Schema/人工确认，而非模型自述。</li>
+      </ul>
+
+      <h3>安全</h3>
+      <ul class="checklist">
+        <li>默认拒绝，按任务授予最小工具集。</li>
+        <li>高风险动作有可审计的人工审批。</li>
+        <li>工具结果与外部内容按不可信输入处理。</li>
+        <li>执行在沙箱内，限制文件、网络、进程与资源。</li>
+        <li>密钥由密钥服务托管，日志与 Trace 有脱敏。</li>
+        <li>插件/MCP Server 有来源审查与版本固定。</li>
+        <li>多租户数据与会话严格隔离。</li>
+        <li>有出站网络控制与数据外传检测。</li>
+      </ul>
+
+      <h3>可观测与运营</h3>
+      <ul class="checklist">
+        <li>每任务一条 Trace，包含模型请求、工具调用、权限判定与结果。</li>
+        <li>成功率、成本、延迟、安全指标有看板与告警。</li>
+        <li>会话事件可回放、可 Fork；回放不产生真实副作用。</li>
+        <li>有真实业务评测集与 CI 回归门禁。</li>
+        <li>提示词、工具、模型、运行时版本可追溯、可回滚。</li>
+        <li>有事故响应手册与演练。</li>
+        <li>有发布前影子/金丝雀流程。</li>
+      </ul>
+
+      <h3>体验与成本</h3>
+      <ul class="checklist">
+        <li>流式输出与合理的进度反馈，避免长时间无响应。</li>
+        <li>对不可逆操作明确提示影响与回滚方式。</li>
+        <li>成本按用户/租户/任务可归因，异常有告警。</li>
+        <li>有模型路由与缓存策略，成本随规模可控。</li>
+      </ul>
+
+      <div class="callout danger">
+        <strong>最后一道防线</strong>
+        <p>
+          假设模型一定会被注入、一定会犯错、工具一定会有漏洞。设计时问自己：
+          <strong>当它做错时，最坏会发生什么？我们能不能及时知道、及时止损、及时恢复？</strong>
+          如果答案是否定的，就还没到生产标准。
+        </p>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么「在提示词里写不要被注入」不足以作为防线？</li>
+          <li>评测门禁应该看哪些指标？为什么不能只看成功率？</li>
+          <li>回放一个历史会话时，最容易被忽略的风险是什么？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 注入利用的是模型对上下文的服从性，无法保证 100% 识别；必须靠权限、审批、沙箱等机制限制后果。<br>
+            2. 成功率、成本、延迟、安全拦截、失败类型分布、人工介入率；只看成功率会掩盖成本失控与安全退化。<br>
+            3. 回放可能重新执行有副作用的工具，导致重复写文件、重复发消息或重复支付；需要只读重演或幂等保护。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>可靠性靠有界重试、checkpoint、停止条件与结果预言机。</li>
+          <li>安全靠最小权限、审批、沙箱、信任分层与供应链治理，不靠提示词。</li>
+          <li>成本靠缓存、路由、上下文治理、预算与归因。</li>
+          <li>变更有评测门禁、影子/金丝雀与回滚预案。</li>
+          <li>生产标准：做错时能及时发现、止损、恢复。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

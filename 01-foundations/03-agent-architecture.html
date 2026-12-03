@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent 架构与模式 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="01-foundations/03-agent-architecture.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">01 · Agent 基础</div>
+        <h1>Agent 架构与模式</h1>
+        <p class="lede">
+          架构解决的是「组件如何协作」。这一页把前面零散的概念组装成几种经典模式，
+          并给出一张可以照着实现的参考架构图。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 20 分钟</span>
+          <span>前置：什么是 Agent、LLM 必备知识</span>
+          <span>难度：入门 → 中级</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>Agent 的七个核心组件分别负责什么。</li>
+          <li>ReAct、Plan-Execute、Reflection、Router、Orchestrator-Workers、Evaluator-Optimizer 六种模式的适用场景。</li>
+          <li>单 Agent 与多 Agent 的取舍标准。</li>
+          <li>一套可以落地的参考架构与常见失败模式。</li>
+        </ul>
+      </div>
+
+      <h2>1. 七个核心组件</h2>
+      <p>把 Agent 当成一台机器来看，它至少有七个部件。缺一个，系统就会在某个环节掉链子。</p>
+
+      <div class="stack">
+        <div class="stack-layer">
+          <div class="idx">1</div>
+          <div><b>模型（Model）</b><span>理解目标、推理、选择动作。可以是单一模型，也可以按步骤路由到不同模型。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">2</div>
+          <div><b>指令（Instructions）</b><span>定义角色、能力边界、工作方式、输出格式。系统提示词、技能文件、任务模板都属于这一层。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">3</div>
+          <div><b>工具（Tools）</b><span>文件、Shell、搜索、数据库、内部 API、其他 Agent。工具是 Agent 与真实世界之间的唯一通道。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">4</div>
+          <div><b>记忆与状态（Memory / State）</b><span>当前任务进度、历史观察、长期知识。可以落在上下文、会话日志、文件或数据库中。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">5</div>
+          <div><b>规划与控制（Planning）</b><span>决定「先做什么、后做什么、什么时候回退」。ReAct、计划-执行、反思都属于这一层。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">6</div>
+          <div><b>护栏（Guardrails）</b><span>权限、审批、沙箱、超时、预算、输入输出校验。防止错误与恶意输入扩散。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">7</div>
+          <div><b>观测（Observability）</b><span>Trace、日志、指标、回放。没有它，你无法回答「它为什么这么做」。</span></div>
+        </div>
+      </div>
+
+      <h2>2. 六种经典模式</h2>
+      <p>
+        这些模式来自公开的工程实践与论文，不是互斥的框架。真实系统通常是它们的组合。
+        选择依据只有一条：<strong>任务的不确定性在哪里</strong>。
+      </p>
+
+      <h3>2.1 ReAct：边想边做</h3>
+      <p>
+        交替进行「推理（Reasoning）」与「行动（Acting）」，每一步根据观察决定下一步。
+        这是最基础、最常用的 Agent 模式，几乎所有编程 Agent 的默认循环都是 ReAct 的变体。
+      </p>
+      <div class="flow">
+        <div class="flow-node"><b>Thought</b><span>分析现状，决定下一步。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>Action</b><span>调用工具。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Observation</b><span>读取工具结果。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>Repeat / Answer</b><span>继续或给出结论。</span></div>
+      </div>
+      <p class="small">适合：探索性任务、信息不完整、需要根据中间结果调整策略的场景。</p>
+
+      <h3>2.2 Plan-Execute：先规划再执行</h3>
+      <p>
+        先让模型生成一份较完整的计划（步骤列表），再逐步执行；执行中可以局部重规划。
+        相比 ReAct，它更全局、更不容易迷路，但计划质量决定上限。
+      </p>
+      <div class="flow">
+        <div class="flow-node"><b>Planner</b><span>拆解目标为步骤。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>Executor</b><span>逐步执行，记录结果。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Replanner</b><span>失败或偏差时调整计划。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>Verify</b><span>检查完成条件。</span></div>
+      </div>
+      <p class="small">适合：步骤较多、可提前分解的任务，如研究报告、迁移方案、批量改造。</p>
+
+      <h3>2.3 Reflection：做完再检查</h3>
+      <p>
+        生成结果后，让模型（或另一个评审者）检查问题并修订。可以是一次反思，也可以是多轮迭代。
+        关键是「检查标准」要具体，否则反思会变成自我表扬。
+      </p>
+      <div class="flow">
+        <div class="flow-node"><b>Generate</b><span>产出初稿。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>Critique</b><span>按标准找问题。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Revise</b><span>针对性修改。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>Pass?</b><span>通过则结束，否则再来一轮。</span></div>
+      </div>
+      <p class="small">适合：写作、代码审查、方案设计等有明确质量标准的产出。</p>
+
+      <h3>2.4 Router：先分类再分派</h3>
+      <p>
+        用一次轻量判断决定走哪条路径：检索、直接回答、调用某个专用 Agent、转人工。
+        它不追求复杂推理，而是用最低成本把请求送到正确的处理者手里。
+      </p>
+      <div class="flow">
+        <div class="flow-node"><b>Input</b><span>用户请求。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>Router</b><span>分类 / 意图识别。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>路径 A</b><span>RAG / 简单问答</span></div>
+        <div class="flow-node"><b>路径 B</b><span>专用 Agent</span></div>
+        <div class="flow-node"><b>路径 C</b><span>人工处理</span></div>
+      </div>
+      <p class="small">适合：客服、工单分流、混合能力入口。通常比「一个万能 Agent」更稳、更省。</p>
+
+      <h3>2.5 Orchestrator-Workers：主管 + 工人</h3>
+      <p>
+        一个编排者负责拆任务、分派、汇总；多个工作者各自在独立上下文中执行子任务。
+        这是多 Agent 最实用的形态，核心收益是<strong>上下文隔离</strong>，而不是「更多智能」。
+      </p>
+      <div class="flow">
+        <div class="flow-node accent"><b>Orchestrator</b><span>拆解、分派、汇总。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Worker 1</b><span>独立上下文</span></div>
+        <div class="flow-node"><b>Worker 2</b><span>独立上下文</span></div>
+        <div class="flow-node"><b>Worker 3</b><span>独立上下文</span></div>
+      </div>
+      <p class="small">适合：可并行的子任务，如多文件调研、多方案对比、代码库分区审查。</p>
+
+      <h3>2.6 Evaluator-Optimizer：生成 + 评估闭环</h3>
+      <p>
+        一个模型生成，另一个模型按明确标准评估，循环改进直到达标。
+        它与 Reflection 的区别是「评估者独立」，通常更客观，但也更贵。
+      </p>
+      <p class="small">适合：翻译、结构化抽取、有可量化指标的任务。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>模式</th><th>解决的问题</th><th>代价</th><th>典型场景</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ReAct</td><td>开放式探索</td><td>步数多、可能迷路</td><td>编程、运维排查、网页操作</td></tr>
+            <tr><td>Plan-Execute</td><td>长任务全局性</td><td>计划可能过时</td><td>研究报告、迁移、批量改造</td></tr>
+            <tr><td>Reflection</td><td>产出质量</td><td>多一轮成本</td><td>写作、代码审查、方案打磨</td></tr>
+            <tr><td>Router</td><td>入口分流</td><td>分类错误会走错路</td><td>客服、工单、混合能力入口</td></tr>
+            <tr><td>Orchestrator-Workers</td><td>上下文隔离与并行</td><td>Token 成本 3～10 倍</td><td>多文件、多方案、分区处理</td></tr>
+            <tr><td>Evaluator-Optimizer</td><td>可量化质量</td><td>评估模型成本</td><td>翻译、抽取、格式约束</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>3. 单 Agent 还是多 Agent</h2>
+      <p>
+        公开工程经验里反复出现一个结论：大多数场景（常被引用为约 90%）不需要多 Agent。
+        多 Agent 不是「更高级」，而是用成本换取隔离与并行。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>维度</th><th>单 Agent</th><th>多 Agent</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>上下文</td><td>一个窗口，信息共享但容易污染</td><td>各自隔离，适合大量独立子任务</td></tr>
+            <tr><td>调试</td><td>一条轨迹，容易追踪</td><td>多条轨迹 + 协调逻辑，复杂度显著上升</td></tr>
+            <tr><td>成本</td><td>较低</td><td>通常 3～10 倍 Token 消耗</td></tr>
+            <tr><td>一致性</td><td>状态集中，容易保证</td><td>共享文件/状态需要额外事务与冲突处理</td></tr>
+            <tr><td>适用</td><td>绝大多数任务</td><td>可明确拆分、可并行、上下文确实需要隔离</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <strong>先证明单 Agent 不够用</strong>
+        <p>
+          如果单 Agent 失败的原因是「上下文太长」，可以考虑子 Agent 隔离；
+          如果原因是「任务需要不同专业能力」，可以考虑角色分工；
+          如果只是「想让它更聪明」，多 Agent 通常不会解决问题，只会放大成本与不确定性。
+        </p>
+      </div>
+
+      <h2>4. 一张可落地的参考架构</h2>
+      <p>
+        下面这张分层图适合作为自研 Harness 或集成第三方 Runtime 时的检查表。
+        从上到下依次是交互、编排、能力、执行与基础设施。
+      </p>
+
+      <div class="stack">
+        <div class="stack-layer">
+          <div class="idx">UI</div>
+          <div><b>交互层</b><span>Web / CLI / IDE / IM / API。负责输入、流式输出、审批交互、轨迹展示。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">OR</div>
+          <div><b>编排层</b><span>Agent Loop、模式选择（ReAct / Plan）、子 Agent、任务队列、停止条件。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">CTX</div>
+          <div><b>上下文层</b><span>系统提示词组装、历史投影、压缩、检索、记忆注入、Prompt 缓存。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">CAP</div>
+          <div><b>能力层</b><span>工具注册表、MCP、技能、文件/Shell/搜索/浏览器、内部系统 API。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">GOV</div>
+          <div><b>治理层</b><span>权限、审批、沙箱、超时、预算、输入输出校验、审计日志。</span></div>
+        </div>
+        <div class="stack-layer">
+          <div class="idx">INF</div>
+          <div><b>基础设施层</b><span>模型网关、会话存储、向量库、对象存储、Trace/指标、密钥管理。</span></div>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong>一个容易忽略的点</strong>
+        <p>
+          「编排层」不应该直接依赖某个具体模型或工具实现。好的 Harness 会把模型适配器、工具、会话存储都做成可替换的接口，
+          这样换模型、换沙箱、换 UI 时不需要重写 Agent Loop。DeepSeek Harness 的插件化设计就是这一思想的极端版本。
+        </p>
+      </div>
+
+      <h2>5. 一次任务的状态流转</h2>
+      <p>无论采用哪种模式，Agent 的运行状态通常可以归纳为以下几类：</p>
+
+      <div class="flow" aria-label="Agent 状态流转">
+        <div class="flow-node"><b>Idle</b><span>等待输入。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>Thinking</b><span>组装上下文，请求模型。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Acting</b><span>校验、审批、执行工具。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Observing</b><span>记录结果，判断是否继续。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>Done / Blocked</b><span>完成、失败、等待人工。</span></div>
+      </div>
+
+      <p>工程上需要为每个状态定义清楚：</p>
+      <ul>
+        <li><strong>进入条件</strong>：什么事件触发进入该状态。</li>
+        <li><strong>持久化内容</strong>：崩溃恢复时需要哪些事实。</li>
+        <li><strong>超时与重试</strong>：卡住多久算失败，失败后是否可重入。</li>
+        <li><strong>可观测字段</strong>：Trace 中要记录哪些关键信息。</li>
+      </ul>
+
+      <h2>6. 常见架构失败模式</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>失败模式</th><th>根因</th><th>修正方向</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>万能 Agent</td>
+              <td>一个 Agent 承担所有入口与能力，工具与提示词无限膨胀</td>
+              <td>Router 分流 + 专用 Agent / Workflow</td>
+            </tr>
+            <tr>
+              <td>过早多 Agent</td>
+              <td>把「更复杂」误当成「更强」</td>
+              <td>先优化单 Agent 的上下文与工具，再考虑拆分</td>
+            </tr>
+            <tr>
+              <td>没有结果验证</td>
+              <td>只依赖模型自述「完成了」</td>
+              <td>接入测试、编译、lint、schema 校验等预言机</td>
+            </tr>
+            <tr>
+              <td>状态只存在上下文里</td>
+              <td>崩溃或压缩后丢失进度</td>
+              <td>会话日志 / 任务文件 / checkpoint 持久化</td>
+            </tr>
+            <tr>
+              <td>工具即权限</td>
+              <td>注册了工具就等于放开了能力</td>
+              <td>工具执行前统一走权限、审批、沙箱</td>
+            </tr>
+            <tr>
+              <td>不可观测</td>
+              <td>只打普通日志，没有结构化 Trace</td>
+              <td>按 step 记录模型输入输出、工具调用与结果</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>ReAct 和 Plan-Execute 的核心区别是什么？各自适合什么任务？</li>
+          <li>多 Agent 最大的工程收益是什么？最大的成本是什么？</li>
+          <li>为什么参考架构里要把「治理层」独立出来，而不是散落在各工具实现里？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. ReAct 每步根据观察即时决策，适合探索性任务；Plan-Execute 先生成较完整计划再执行，适合步骤多、可提前分解的任务。<br>
+            2. 最大收益是上下文隔离与并行；最大成本是 Token、调试复杂度与状态一致性。<br>
+            3. 统一治理才能保证所有工具都经过同样的权限、审批、沙箱与审计，避免某个工具实现绕过安全边界。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>Agent 架构 = 模型 + 指令 + 工具 + 状态 + 规划 + 护栏 + 观测。</li>
+          <li>六种模式按「不确定性在哪里」选择，真实系统通常是组合。</li>
+          <li>先证明单 Agent 不够用，再引入多 Agent；隔离与并行才是它的主要价值。</li>
+          <li>编排层要依赖接口而非具体实现，才能替换模型、工具与存储。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>
