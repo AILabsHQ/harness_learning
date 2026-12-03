@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tools 与结构化输出 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="06-langchain/03-tools-structured.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">06 · LangChain 实战</div>
+        <h1>Tools 与结构化输出</h1>
+        <p class="lede">
+          工具决定 Agent 能做什么，结构化输出决定 Agent 的结果能否被程序可靠消费。
+          这一页覆盖课程第 05、06 章，并把它们映射回 Harness 的工具执行流水线。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 22 分钟</span>
+          <span>前置：模型、消息与提示词</span>
+          <span>难度：入门 → 中级</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>用 <code>@tool</code> 和 Pydantic 定义清晰的工具。</li>
+          <li>理解 <code>bind_tools</code>、<code>tool_choice</code> 与工具调用流程。</li>
+          <li>用 <code>response_format</code> 获得类型安全的 <code>structured_response</code>。</li>
+          <li>区分 ToolStrategy 与 ProviderStrategy 的取舍。</li>
+        </ul>
+      </div>
+
+      <h2>1. 定义一个好工具</h2>
+      <p>
+        工具函数的 <strong>名称、描述、参数 Schema、返回内容</strong>共同决定模型会不会用、用得对不对。
+        LangChain 用 <code>@tool</code> 把普通 Python 函数变成模型可调用的工具。
+      </p>
+
+      <pre data-lang="python"><code>from langchain.tools import tool
+from pydantic import BaseModel, Field
+
+class SearchInput(BaseModel):
+    query: str = Field(description="搜索关键词，使用简洁的英文或中文短语")
+    limit: int = Field(default=5, ge=1, le=20, description="返回条数上限")
+
+@tool("search_docs", args_schema=SearchInput)
+def search_docs(query: str, limit: int = 5) -> str:
+    """在工作区文档中搜索相关内容。
+
+    只读操作。返回文件路径、行号与匹配片段。
+    当用户询问项目内部约定、接口或配置时使用。
+    """
+    # 真实实现：调用检索服务或本地搜索
+    hits = ["docs/architecture.md:12: ...", "docs/api.md:8: ..."]
+    return "\n".join(hits[:limit])</code></pre>
+
+      <div class="callout info">
+        <strong>工具描述就是「给模型看的 API 文档」</strong>
+        <p>
+          写清<strong>做什么、什么时候用、边界与副作用</strong>。描述含糊是工具误用的第一原因。
+          这与 <a href="../02-harness/03-tools-permissions.html">工具、权限与沙箱</a> 中的原则完全一致。
+        </p>
+      </div>
+
+      <h2>2. 绑定工具与调用流程</h2>
+      <pre data-lang="python"><code>from langchain_openai import ChatOpenAI
+
+model = ChatOpenAI(model="gpt-4.1-mini", temperature=0)
+model_with_tools = model.bind_tools([search_docs])
+
+resp = model_with_tools.invoke("项目里对 Agent 的定义写在哪？")
+print(resp.tool_calls)
+# [{'name': 'search_docs', 'args': {'query': 'Agent 定义'}, 'id': 'call_...'}]</code></pre>
+
+      <div class="flow" aria-label="工具调用流程">
+        <div class="flow-node"><b>1. 绑定</b><span>bind_tools 把 Schema 放进请求。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>2. 模型决策</b><span>输出 tool_calls（名称 + 参数 + id）。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>3. 校验/授权</b><span>参数校验、权限、审批。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>4. 执行</b><span>调用函数，捕获异常。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>5. 回填</b><span>ToolMessage 带 tool_call_id 写回。</span></div>
+      </div>
+
+      <p>
+        如果使用 <code>create_agent</code>，第 3～5 步由框架的 Agent Loop 自动完成；
+        你仍然需要在工具实现内部做路径、权限与资源校验。框架负责「调用」，不负责「该不该允许」。
+      </p>
+
+      <h3>2.1 强制使用工具</h3>
+      <pre data-lang="python"><code># 强制调用某个工具（不同模型支持程度不同）
+model_with_tools = model.bind_tools([search_docs], tool_choice="search_docs")
+
+# 或强制必须调用某个工具，但不指定哪一个
+model_with_tools = model.bind_tools([search_docs], tool_choice="any")</code></pre>
+      <p class="small">
+        <code>tool_choice</code> 的支持程度依赖模型提供方；OpenAI 兼容端点不一定全部支持。
+        需要稳定行为时，优先把约束写进系统提示词，并在编排层校验。
+      </p>
+
+      <h3>2.2 工具错误处理</h3>
+      <ul>
+        <li>工具内部捕获可预期异常，返回结构化错误，而不是把堆栈直接抛给模型。</li>
+        <li>错误信息要「可操作」：告诉模型下一步能做什么。</li>
+        <li>生产环境用中间件统一做重试、超时、限流与审计。</li>
+      </ul>
+
+      <h2>3. 结构化输出</h2>
+      <p>
+        当 Agent 的结果要交给程序消费时，用 Pydantic 定义 Schema，让模型按结构返回。
+        1.x 中结构化输出在主 Agent 循环内生成，结果放在 <code>structured_response</code>。
+      </p>
+
+      <pre data-lang="python"><code>from pydantic import BaseModel, Field
+from langchain.agents import create_agent
+
+class SupportAnswer(BaseModel):
+    answer: str = Field(description="给用户的最终回答")
+    category: str = Field(description="问题分类，如 refund / bug / howto")
+    confidence: float = Field(ge=0, le=1, description="置信度")
+    needs_human: bool = Field(description="是否需要转人工")
+
+agent = create_agent(
+    model=model,
+    tools=[search_docs],
+    system_prompt="你是客服助手。先检索知识库，再给出结构化结论。",
+    response_format=SupportAnswer,
+)
+
+result = agent.invoke({
+    "messages": [{"role": "user", "content": "我的订单一直没发货，能退款吗？"}]
+})
+print(result["structured_response"])
+# SupportAnswer(answer='...', category='refund', confidence=0.82, needs_human=False)</code></pre>
+
+      <h3>3.1 两种策略</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>策略</th><th>机制</th><th>优点</th><th>局限</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>ToolStrategy</strong></td>
+              <td>把 Schema 当作一个「结构化输出工具」调用</td>
+              <td>兼容性最好，几乎适用于所有支持工具调用的模型</td>
+              <td>多一次工具调用语义，模型可能不调用</td>
+            </tr>
+            <tr>
+              <td><strong>ProviderStrategy</strong></td>
+              <td>使用模型提供方原生的结构化输出能力</td>
+              <td>更直接、通常更稳，少一层转换</td>
+              <td>依赖提供方支持；跨模型迁移性较弱</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <pre data-lang="python"><code>from langchain.agents.structured_output import ToolStrategy, ProviderStrategy
+
+# 显式选择策略
+agent = create_agent(
+    model=model,
+    tools=[search_docs],
+    response_format=ToolStrategy(SupportAnswer),
+)
+
+# 或使用提供方原生能力（若模型支持）
+agent = create_agent(
+    model=model,
+    tools=[search_docs],
+    response_format=ProviderStrategy(SupportAnswer),
+)</code></pre>
+
+      <div class="callout warn">
+        <strong>结构化输出不是万能校验</strong>
+        <p>
+          Schema 保证「形状」，不保证「语义正确」。业务校验（金额范围、状态机合法性、权限）仍要在代码里做。
+          对高风险结果，还应加人工审核或二次模型校验。
+        </p>
+      </div>
+
+      <h2>4. 映射回 Harness 工具流水线</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Harness 环节</th><th>LangChain 对应</th><th>仍需你补的</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>工具 Schema</td><td><code>@tool</code> + Pydantic</td><td>描述质量、参数边界、结果上限</td></tr>
+            <tr><td>参数校验</td><td>Pydantic 自动校验</td><td>业务校验、路径/权限校验</td></tr>
+            <tr><td>权限与审批</td><td><code>HumanInTheLoopMiddleware</code></td><td>租户隔离、角色权限、审计</td></tr>
+            <tr><td>执行与超时</td><td>工具函数 / 中间件</td><td>沙箱、资源限额、超时</td></tr>
+            <tr><td>结果回填</td><td>ToolMessage</td><td>截断、脱敏、可信度标注</td></tr>
+            <tr><td>结果契约</td><td><code>response_format</code></td><td>语义校验、人工复核</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>工具描述为什么会影响模型是否「用对工具」？</li>
+          <li>ToolStrategy 与 ProviderStrategy 如何取舍？</li>
+          <li>结构化输出通过后，为什么还需要业务校验？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 模型只能依据名称、描述和参数 Schema 判断何时调用；描述含糊会导致选错工具或参数。<br>
+            2. 跨模型/兼容性优先用 ToolStrategy；模型原生支持且追求稳定时用 ProviderStrategy。<br>
+            3. Schema 只约束形状，不保证值在业务上合法；金额、权限、状态机等必须由代码校验。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>好工具 = 清晰描述 + 严格 Schema + 可操作的错误 + 有界输出。</li>
+          <li><code>bind_tools</code> 只负责声明；执行、授权与审计仍属 Harness。</li>
+          <li>结构化输出用 Pydantic + <code>response_format</code>，结果在 <code>structured_response</code>。</li>
+          <li>Schema 保证形状，业务校验保证语义。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

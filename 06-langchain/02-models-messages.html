@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>模型、消息与提示词 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="06-langchain/02-models-messages.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">06 · LangChain 实战</div>
+        <h1>模型、消息与提示词</h1>
+        <p class="lede">
+          这一页覆盖课程第 02、04 章：如何创建和调用模型，如何组织 Message，
+          以及如何用提示词模板把变量、历史与少样本示例拼成稳定输入。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 22 分钟</span>
+          <span>前置：LangChain 1.x 全景</span>
+          <span>难度：入门</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>用 <code>init_chat_model</code> 在多个平台/模型之间切换。</li>
+          <li>区分 <code>invoke</code>、<code>stream</code>、<code>batch</code> 与异步调用。</li>
+          <li>正确使用 System / Human / AI / Tool 四类消息。</li>
+          <li>用 <code>ChatPromptTemplate</code>、<code>MessagesPlaceholder</code> 组织提示词。</li>
+        </ul>
+      </div>
+
+      <h2>1. 模型的创建方式</h2>
+      <p>LangChain 1.x 推荐用 <code>init_chat_model</code> 统一初始化，通过 <code>provider:model</code> 字符串切换平台。</p>
+
+      <pre data-lang="python"><code>from langchain.chat_models import init_chat_model
+
+# 字符串形式：最简洁，适合配置化
+model = init_chat_model("openai:gpt-4.1-mini", temperature=0.2)
+
+# 也可以显式传模型实例，便于复用与测试
+from langchain_openai import ChatOpenAI
+model = ChatOpenAI(
+    model="gpt-4.1-mini",
+    temperature=0.2,
+    timeout=60,
+    max_retries=2,
+)</code></pre>
+
+      <p>使用 DeepSeek 或其他 OpenAI 兼容端点：</p>
+      <pre data-lang="python"><code>import os
+from langchain_openai import ChatOpenAI
+
+model = ChatOpenAI(
+    model="deepseek-chat",
+    api_key=os.environ["DEEPSEEK_API_KEY"],
+    base_url="https://api.deepseek.com",
+    temperature=0.2,
+)</code></pre>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>参数</th><th>作用</th><th>Agent 场景建议</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>temperature</code></td><td>采样随机性</td><td>工具调用/代码修改用低温 0～0.3</td></tr>
+            <tr><td><code>max_tokens</code></td><td>输出上限</td><td>防止单步输出过长挤占上下文</td></tr>
+            <tr><td><code>timeout</code></td><td>请求超时</td><td>必须设置，避免长任务卡死</td></tr>
+            <tr><td><code>max_retries</code></td><td>自动重试</td><td>只对幂等请求放宽；生产还要加熔断</td></tr>
+            <tr><td><code>streaming</code></td><td>流式输出</td><td>面向用户的界面建议开启</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>2. 四种调用方式</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>方式</th><th>适用</th><th>返回</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>invoke</code></td><td>单次同步调用</td><td>完整 <code>AIMessage</code></td></tr>
+            <tr><td><code>stream</code></td><td>需要逐字输出</td><td>消息块迭代器</td></tr>
+            <tr><td><code>batch</code></td><td>批量独立请求</td><td>结果列表，通常并发执行</td></tr>
+            <tr><td><code>ainvoke</code> / <code>astream</code></td><td>异步服务</td><td>协程 / 异步迭代器</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <pre data-lang="python"><code># 单次
+resp = model.invoke("用一句话解释 RAG。")
+print(resp.content)
+
+# 流式
+for chunk in model.stream("写一段 50 字的产品介绍。"):
+    print(chunk.content, end="", flush=True)
+
+# 批量
+results = model.batch([
+    "解释什么是向量检索。",
+    "解释什么是上下文窗口。",
+])
+for r in results:
+    print(r.content)</code></pre>
+
+      <div class="callout info">
+        <strong>流式与工具调用</strong>
+        <p>
+          流式输出的 chunk 可能包含工具调用的增量片段。做 UI 时，要把「文本增量」与「工具调用事件」分开处理，
+          不要假设每个 chunk 都是纯文本。需要完整工具调用结果时，优先用 <code>invoke</code> 或等待流结束聚合。
+        </p>
+      </div>
+
+      <h2>3. Message：Agent 的上下文单位</h2>
+      <p>LangChain 用消息对象表示一轮上下文。常见四类：</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>类型</th><th>角色</th><th>典型内容</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>SystemMessage</code></td><td>系统</td><td>角色、规则、输出格式、约束</td></tr>
+            <tr><td><code>HumanMessage</code></td><td>用户</td><td>任务、问题、补充信息</td></tr>
+            <tr><td><code>AIMessage</code></td><td>模型</td><td>文本回复、工具调用请求</td></tr>
+            <tr><td><code>ToolMessage</code></td><td>工具</td><td>工具执行结果，关联 <code>tool_call_id</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <pre data-lang="python"><code>from langchain.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
+
+messages = [
+    SystemMessage("你是一个只读的代码分析助手。"),
+    HumanMessage("看一下 src/parser.py 的错误处理。"),
+    AIMessage("我先搜索相关函数。", tool_calls=[{
+        "name": "search_code",
+        "args": {"pattern": "except"},
+        "id": "call_1",
+    }]),
+    ToolMessage("src/parser.py:42: except ValueError", tool_call_id="call_1"),
+]
+
+resp = model.invoke(messages)</code></pre>
+
+      <p>
+        多模态或不同提供方的内容结构，用 <code>content_blocks</code> 更稳：
+        <code>message.content_blocks</code> 会给出与提供方无关的内容块表示。
+        简单文本场景继续用 <code>message.content</code> 即可。
+      </p>
+
+      <h2>4. 提示词模板</h2>
+      <p>
+        <code>ChatPromptTemplate</code> 把变量、系统指令、历史消息与少样本示例组合成消息列表。
+        它仍然是 LangChain 里组织输入的基础组件。
+      </p>
+
+      <pre data-lang="python"><code>from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "你是一个严谨的中文技术编辑。只基于给定材料回答。"),
+    ("human", "材料：\n{context}\n\n问题：{question}"),
+])
+
+chain = prompt | model
+resp = chain.invoke({
+    "context": "Agent = Model + Harness。",
+    "question": "Agent 的核心公式是什么？",
+})</code></pre>
+
+      <h3>4.1 插入对话历史</h3>
+      <pre data-lang="python"><code>prompt = ChatPromptTemplate.from_messages([
+    ("system", "你是一个多轮客服助手。"),
+    MessagesPlaceholder("history"),
+    ("human", "{question}"),
+])
+
+chain = prompt | model
+resp = chain.invoke({
+    "history": [("human", "我想退货"), ("ai", "请提供订单号")],
+    "question": "订单号是 A123。",
+})</code></pre>
+
+      <h3>4.2 少样本示例</h3>
+      <p>
+        用 <code>FewShotChatMessagePromptTemplate</code> 或直接拼消息列表，把输入输出示例放进上下文。
+        示例要短、覆盖边界情况，避免占据大量 Token。
+      </p>
+
+      <div class="callout warn">
+        <strong>模板不是越多越好</strong>
+        <p>
+          提示词模板解决的是「本轮输入怎么组织」，不解决长会话的上下文治理。
+          历史消息仍然需要裁剪、摘要或隔离，否则会持续膨胀。这部分在
+          <a href="../02-harness/02-context-engineering.html">上下文工程</a> 与
+          <a href="06-context-memory.html">上下文与记忆</a> 中展开。
+        </p>
+      </div>
+
+      <h2>5. 常见坑</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>问题</th><th>原因</th><th>修正</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>模型名写错或 provider 前缀不支持</td><td><code>init_chat_model</code> 找不到对应集成</td><td>安装对应 provider 包，或改用 ChatOpenAI + base_url</td></tr>
+            <tr><td>工具调用结果对不上</td><td><code>ToolMessage</code> 的 <code>tool_call_id</code> 与请求不一致</td><td>严格透传 <code>tool_calls[i].id</code></td></tr>
+            <tr><td>流式 UI 文本错乱</td><td>把工具调用 chunk 当文本渲染</td><td>区分 content 与 tool_call_chunks</td></tr>
+            <tr><td>上下文爆掉</td><td>把所有历史原样拼进模板</td><td>裁剪/摘要/隔离，设置 Token 预算</td></tr>
+            <tr><td>旧教程代码跑不通</td><td>0.3 的 <code>prompt=</code>、<code>AgentExecutor</code></td><td>查 1.x 迁移指南，改 <code>create_agent</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li><code>invoke</code> 与 <code>stream</code> 分别适合什么场景？</li>
+          <li><code>ToolMessage</code> 为什么必须带 <code>tool_call_id</code>？</li>
+          <li>提示词模板能解决长会话上下文膨胀吗？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. <code>invoke</code> 适合需要完整结果的同步调用；<code>stream</code> 适合面向用户的逐字输出，但要注意工具调用增量。<br>
+            2. 模型可能一次发起多个工具调用，结果必须通过 id 精确对应，否则上下文语义错乱。<br>
+            3. 不能。模板只负责本轮输入组装；长会话仍需要裁剪、摘要、隔离与预算管理。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li><code>init_chat_model</code> 统一多平台初始化；兼容端点可用 ChatOpenAI + base_url。</li>
+          <li>invoke / stream / batch 各有适用场景；流式要区分文本与工具增量。</li>
+          <li>四类消息构成 Agent 上下文，ToolMessage 必须精确关联调用 id。</li>
+          <li>提示词模板负责本轮输入，不负责长会话治理。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

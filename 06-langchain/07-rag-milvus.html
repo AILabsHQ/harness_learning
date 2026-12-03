@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG 与 Milvus · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="06-langchain/07-rag-milvus.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">06 · LangChain 实战</div>
+        <h1>RAG 与 Milvus</h1>
+        <p class="lede">
+          RAG 是本教程此前最大的缺口，也是课程第 10 章的重点。这一页覆盖完整五步流程：
+          加载、切分、向量化、入库、检索生成，并用 Milvus 做一个可落地的客服知识库。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 30 分钟</span>
+          <span>前置：模型、工具、记忆</span>
+          <span>难度：中级 → 进阶</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>掌握 RAG 的五个核心流程与常见失败模式。</li>
+          <li>用文档加载器与切分器准备高质量语料。</li>
+          <li>用 Docker 跑 Milvus，并完成 DDL/DML/DQL。</li>
+          <li>把检索器封装成 Agent 工具，接入客服知识库项目。</li>
+        </ul>
+      </div>
+
+      <h2>1. RAG 的五个核心流程</h2>
+      <div class="flow" aria-label="RAG 五步流程">
+        <div class="flow-node"><b>1. Load</b><span>PDF、Markdown、HTML、CSV、数据库。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>2. Split</b><span>按语义/长度切块，保留元数据。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>3. Embed</b><span>把文本块转成向量。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>4. Store</b><span>写入向量库，建立索引。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>5. Retrieve + Generate</b><span>召回、重排、拼接上下文、生成回答。</span></div>
+      </div>
+
+      <p>
+        RAG 的效果不取决于「用了哪个向量库」，而取决于<strong>语料质量、切分策略、召回质量与引用约束</strong>。
+        向量库只是存储与检索层。
+      </p>
+
+      <h2>2. 加载与切分</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>加载器</th><th>适用</th><th>注意</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>TextLoader</code></td><td>纯文本</td><td>编码与换行格式</td></tr>
+            <tr><td><code>CSVLoader</code></td><td>表格数据</td><td>列名与行级元数据</td></tr>
+            <tr><td><code>JSONLoader</code></td><td>结构化 JSON</td><td>用 jq 表达式提取字段</td></tr>
+            <tr><td><code>PyPDFLoader</code></td><td>PDF</td><td>扫描件需要 OCR；版面顺序可能乱</td></tr>
+            <tr><td><code>Unstructured*</code></td><td>Word / HTML / 复杂版面</td><td>依赖系统库，解析质量需抽检</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <pre data-lang="python"><code>from langchain_community.document_loaders import PyPDFLoader
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+docs = PyPDFLoader("data/faq.pdf").load()
+
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=800,
+    chunk_overlap=120,
+    separators=["\n\n", "\n", "。", "；", " "],
+)
+chunks = splitter.split_documents(docs)
+
+# 给每个块补元数据，便于引用与过滤
+for i, c in enumerate(chunks):
+    c.metadata["chunk_id"] = i
+    c.metadata["source"] = c.metadata.get("source", "faq.pdf")</code></pre>
+
+      <div class="callout info">
+        <strong>切分的关键权衡</strong>
+        <p>
+          块太大：检索精度下降、上下文浪费；块太小：语义不完整、答案缺上下文。
+          常见起点是 500～1000 字、10%～20% 重叠，再用真实问题评测调整。
+          结构清晰的文档优先按标题/段落切，而不是纯按长度。
+        </p>
+      </div>
+
+      <h2>3. 向量化</h2>
+      <pre data-lang="python"><code>from langchain_openai import OpenAIEmbeddings
+
+# 使用支持 embeddings 的提供方；DeepSeek 聊天模型不等同于 embedding 模型
+embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
+
+vectors = embeddings.embed_documents([c.page_content for c in chunks])
+print(len(vectors), len(vectors[0]))</code></pre>
+
+      <p class="small">
+        也可以使用本地 embedding 模型（如 BGE 系列）或其他云厂商的 embedding API。
+        换 embedding 模型意味着<strong>必须重建全部向量</strong>，且查询与文档必须使用同一模型。
+      </p>
+
+      <h2>4. Milvus：安装与基本操作</h2>
+      <p>
+        Milvus 是常用的开源向量数据库。开发环境可用 Docker Compose 启动 standalone 版本，
+        默认对外端口为 <code>19530</code>（gRPC）与 <code>9091</code>（监控/健康检查）。
+        安装步骤与版本以官方文档为准。
+      </p>
+
+      <pre data-lang="bash"><code># 以官方 standalone compose 为例（版本号以官方安装页为准）
+wget https://github.com/milvus-io/milvus/releases/latest/download/milvus-standalone-docker-compose.yml -O docker-compose.yml
+docker compose up -d
+
+# 检查
+docker compose ps
+curl http://127.0.0.1:9091/healthz</code></pre>
+
+      <pre data-lang="python"><code># 不经过 LangChain，直接用 pymilvus 理解 DDL/DML/DQL
+from pymilvus import MilvusClient
+
+client = MilvusClient(uri="http://127.0.0.1:19530")
+
+# DDL：建集合（维度必须与 embedding 模型一致）
+client.create_collection(
+    collection_name="faq_docs",
+    dimension=1536,
+    metric_type="COSINE",
+    auto_id=False,
+)
+
+# DML：写入
+client.insert(
+    collection_name="faq_docs",
+    data=[
+        {"id": 1, "vector": vectors[0], "text": chunks[0].page_content, "source": "faq.pdf"},
+        {"id": 2, "vector": vectors[1], "text": chunks[1].page_content, "source": "faq.pdf"},
+    ],
+)
+
+# DQL：检索
+hits = client.search(
+    collection_name="faq_docs",
+    data=[embeddings.embed_query("如何申请退款？")],
+    limit=5,
+    output_fields=["text", "source"],
+)
+print(hits)</code></pre>
+
+      <h3>4.1 用 LangChain 的 Milvus 集成</h3>
+      <pre data-lang="python"><code>from langchain_milvus import MilvusVectorStore
+
+vectorstore = MilvusVectorStore(
+    uri="http://127.0.0.1:19530",
+    collection_name="faq_docs",
+    embedding=embeddings,
+    dim=1536,
+    overwrite=False,
+)
+
+vectorstore.add_documents(chunks)
+
+retriever = vectorstore.as_retriever(search_kwargs={"k": 5})
+docs = retriever.invoke("退款需要什么材料？")</code></pre>
+
+      <div class="callout warn">
+        <strong>生产注意</strong>
+        <p>
+          Milvus standalone 适合开发与小规模；生产要考虑集群、备份、索引类型、资源与监控。
+          不要在公网直接暴露 19530；至少加网络隔离与鉴权。向集合写入前先确认 embedding 维度与 metric 一致，
+          否则会出现「写入成功但检索很差」的隐蔽问题。
+        </p>
+      </div>
+
+      <h2>5. 接入 Agent：把检索封装成工具</h2>
+      <pre data-lang="python"><code>from langchain.tools import tool
+
+@tool
+def search_knowledge(query: str) -> str:
+    """在客服知识库中检索相关条目。
+
+    返回带来源的片段；如果无结果，明确返回“未找到”，不要编造。
+    """
+    docs = retriever.invoke(query)
+    if not docs:
+        return "未找到相关知识库内容。"
+    parts = []
+    for d in docs[:5]:
+        src = d.metadata.get("source", "unknown")
+        parts.append(f"[{src}] {d.page_content}")
+    return "\n\n".join(parts)</code></pre>
+
+      <pre data-lang="python"><code>agent = create_agent(
+    model=model,
+    tools=[search_knowledge],
+    system_prompt=(
+        "你是客服知识库助手。回答必须基于检索结果，并标注来源；"
+        "如果知识库没有答案，直接说明并建议转人工。"
+    ),
+    middleware=[
+        HumanInTheLoopMiddleware(interrupt_on={"issue_refund": True}),
+        ModelCallLimitMiddleware(run_limit=10),
+    ],
+)</code></pre>
+
+      <h2>6. 客服知识库项目</h2>
+      <div class="stack">
+        <div class="stack-layer"><div class="idx">1</div><div><b>语料准备</b><span>FAQ、产品手册、历史工单；清洗、去重、脱敏。</span></div></div>
+        <div class="stack-layer"><div class="idx">2</div><div><b>切分与元数据</b><span>按标题/段落切分，保留来源、版本、更新时间、租户。</span></div></div>
+        <div class="stack-layer"><div class="idx">3</div><div><b>向量化与入库</b><span>统一 embedding 模型；Milvus 集合按租户或业务分区。</span></div></div>
+        <div class="stack-layer"><div class="idx">4</div><div><b>检索与生成</b><span>召回 + 重排；回答必须引用来源；无结果转人工。</span></div></div>
+        <div class="stack-layer"><div class="idx">5</div><div><b>评测与监控</b><span>20～50 条真实问题；命中率、引用正确率、转人工率、成本。</span></div></div>
+      </div>
+
+      <p><strong>验收标准：</strong></p>
+      <ul class="checklist">
+        <li>至少 20 条评测问题，引用能对应到原文片段。</li>
+        <li>知识库无答案时必须明确说“不知道”，不能编造。</li>
+        <li>高风险操作（退款、改配置）走人工审批。</li>
+        <li>有 Trace、Token 成本与失败类型统计。</li>
+      </ul>
+
+      <h2>7. RAG 常见失败模式</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>现象</th><th>根因</th><th>修正</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>召回不到正确内容</td><td>切分不合理、embedding 不匹配、查询太短</td><td>调整切分、换 embedding、查询改写</td></tr>
+            <tr><td>召回了但答错</td><td>上下文噪声、模型忽略证据</td><td>重排、限制上下文、强制引用</td></tr>
+            <tr><td>答案过期</td><td>知识库未更新、元数据缺失</td><td>版本化语料、更新时间过滤</td></tr>
+            <tr><td>跨租户泄漏</td><td>集合未隔离、检索未过滤</td><td>租户分区 + 强制过滤</td></tr>
+            <tr><td>成本过高</td><td>top-k 过大、块过长、重复检索</td><td>限制 k、压缩、缓存</td></tr>
+            <tr><td>引用是假的</td><td>模型自造来源</td><td>来源由检索结果注入，生成后校验</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>RAG 效果最关键的三个环节是什么？</li>
+          <li>为什么换 embedding 模型必须重建向量？</li>
+          <li>如何防止模型编造引用？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 语料质量与切分、召回质量（embedding + 检索/重排）、生成时的引用约束与无答案处理。<br>
+            2. 不同模型的向量空间不兼容，混用会导致相似度计算失真。<br>
+            3. 来源由检索结果显式注入，生成后校验引用是否存在于召回片段；无证据时要求回答“不知道”。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>RAG 五步：加载、切分、向量化、入库、检索生成。</li>
+          <li>切分与 embedding 决定召回上限；向量库只是存储层。</li>
+          <li>Milvus 开发用 Docker standalone；生产要隔离、备份与监控。</li>
+          <li>把检索封装成工具接入 Agent，强制引用与无答案处理。</li>
+          <li>评测集是 RAG 项目的生命线，不要只看演示效果。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>create_agent 与 AgentState · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="06-langchain/04-agents.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">06 · LangChain 实战</div>
+        <h1>create_agent 与 AgentState</h1>
+        <p class="lede">
+          这一页覆盖课程第 07 章。重点不是记住参数，而是理解：<code>create_agent</code> 返回一个 LangGraph 图，
+          Agent 的状态、持久化、流式与人工介入都建立在这张图上。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 24 分钟</span>
+          <span>前置：Tools 与结构化输出</span>
+          <span>难度：中级</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>用 <code>create_agent</code> 创建带工具、系统提示词与中间件的 Agent。</li>
+          <li>理解 <code>AgentState</code> 与消息流，以及 <code>thread_id</code> 的作用。</li>
+          <li>掌握流式输出、结构化输出、错误处理与人工介入。</li>
+          <li>避开 0.3 旧 API 与 1.x 新 API 混用的问题。</li>
+        </ul>
+      </div>
+
+      <h2>1. create_agent 的解剖</h2>
+      <pre data-lang="python"><code>from langchain.agents import create_agent
+from langchain.chat_models import init_chat_model
+
+model = init_chat_model("deepseek:deepseek-chat", temperature=0.2)
+
+agent = create_agent(
+    model=model,                 # 模型实例或模型字符串
+    tools=[search_docs],         # 工具列表
+    system_prompt="你是..." ,     # 1.x 使用 system_prompt，不再是 prompt
+    middleware=[],               # 中间件：摘要、审批、限额、重试等
+    response_format=None,        # 可选：结构化输出 Schema
+    checkpointer=None,           # 可选：持久化检查点
+    store=None,                  # 可选：长期记忆
+)
+
+result = agent.invoke({
+    "messages": [{"role": "user", "content": "帮我查一下项目约定。"}]
+})</code></pre>
+
+      <p>
+        返回的 <code>agent</code> 是一个编译后的 LangGraph 图，支持：
+        <code>invoke</code> / <code>stream</code> / <code>ainvoke</code> / <code>astream</code>，
+        也可以作为节点或子图嵌入更大的 <code>StateGraph</code>。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>参数</th><th>作用</th><th>常见错误</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>model</code></td><td>模型实例或 <code>provider:model</code> 字符串</td><td>字符串前缀对应的包未安装</td></tr>
+            <tr><td><code>tools</code></td><td>模型可调用的工具</td><td>工具描述含糊、Schema 过宽</td></tr>
+            <tr><td><code>system_prompt</code></td><td>角色与规则</td><td>沿用旧参数 <code>prompt=</code></td></tr>
+            <tr><td><code>middleware</code></td><td>横切逻辑</td><td>顺序错误导致护栏失效</td></tr>
+            <tr><td><code>response_format</code></td><td>结构化输出</td><td>把 Schema 当业务校验</td></tr>
+            <tr><td><code>checkpointer</code></td><td>短期记忆与恢复</td><td>忘记传 <code>thread_id</code></td></tr>
+            <tr><td><code>store</code></td><td>跨会话长期记忆</td><td>命名空间设计混乱</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>2. AgentState 与消息流</h2>
+      <p>
+        Agent 的默认状态围绕 <code>messages</code> 展开。一次调用通常经历：
+        用户消息 → 模型决定调用工具 → 工具结果写回 → 模型继续 → 最终答复。
+      </p>
+
+      <div class="flow" aria-label="Agent 状态流转">
+        <div class="flow-node"><b>Input</b><span>HumanMessage 进入 state.messages。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent"><b>Model</b><span>读取消息，决定文本或 tool_calls。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Tools</b><span>执行工具，产出 ToolMessage。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node"><b>Model</b><span>基于工具结果继续推理。</span></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green"><b>Final</b><span>无 tool_calls，返回最终答复。</span></div>
+      </div>
+
+      <p>
+        自定义状态（例如任务列表、预算、审批记录）应通过中间件扩展，
+        而不是直接改框架内部状态。这样升级时更稳，也更容易测试。
+      </p>
+
+      <h2>3. 三种基础用法</h2>
+
+      <h3>3.1 模型两种传法</h3>
+      <pre data-lang="python"><code># 方式一：字符串（配置友好）
+agent = create_agent(model="openai:gpt-4.1-mini", tools=[])
+
+# 方式二：实例（便于统一超时、重试、参数）
+model = ChatOpenAI(model="gpt-4.1-mini", temperature=0, timeout=60)
+agent = create_agent(model=model, tools=[])</code></pre>
+
+      <h3>3.2 通过 invoke 调用</h3>
+      <pre data-lang="python"><code>result = agent.invoke({
+    "messages": [{"role": "user", "content": "解释一下什么是 RAG。"}]
+})
+print(result["messages"][-1].content)</code></pre>
+
+      <h3>3.3 绑定工具</h3>
+      <pre data-lang="python"><code>agent = create_agent(
+    model=model,
+    tools=[search_docs, read_file],
+    system_prompt="先检索，再回答；引用要给出路径。",
+)
+result = agent.invoke({
+    "messages": [{"role": "user", "content": "项目里 Agent 的定义在哪？"}]
+})</code></pre>
+
+      <h2>4. 四种进阶用法</h2>
+
+      <h3>4.1 结构化输出</h3>
+      <p>见 <a href="03-tools-structured.html">Tools 与结构化输出</a>。关键是 <code>response_format</code> 与 <code>structured_response</code>。</p>
+
+      <h3>4.2 错误处理</h3>
+      <ul>
+        <li>模型调用失败：用 <code>ModelFallbackMiddleware</code> 切备用模型。</li>
+        <li>工具失败：用 <code>ToolRetryMiddleware</code> 做有界重试，或返回可操作错误。</li>
+        <li>无限循环：用 <code>ModelCallLimitMiddleware</code> / <code>ToolCallLimitMiddleware</code> 设硬上限。</li>
+      </ul>
+
+      <h3>4.3 流式输出</h3>
+      <pre data-lang="python"><code># 按消息流式返回
+for chunk in agent.stream(
+    {"messages": [{"role": "user", "content": "写一段简短介绍。"}]},
+    stream_mode="messages",
+):
+    message_chunk, metadata = chunk
+    if message_chunk.content:
+        print(message_chunk.content, end="", flush=True)</code></pre>
+      <p class="small">
+        <code>stream_mode</code> 还可选 <code>updates</code>、<code>values</code> 等；不同版本支持的模式可能扩展。
+        面向 UI 时通常组合「消息增量 + 状态更新」。
+      </p>
+
+      <h3>4.4 人工介入（HITL）</h3>
+      <pre data-lang="python"><code>from langchain.agents.middleware import HumanInTheLoopMiddleware
+
+agent = create_agent(
+    model=model,
+    tools=[send_email, issue_refund],
+    middleware=[
+        HumanInTheLoopMiddleware(
+            interrupt_on={"send_email": True, "issue_refund": True},
+        )
+    ],
+)</code></pre>
+      <p>
+        执行到被拦截的工具时，图会暂停并等待人工批准/修改/拒绝。
+        这需要检查点支持：恢复时必须使用同一个 <code>thread_id</code>。
+      </p>
+
+      <h2>5. 一个完整的最小 Agent</h2>
+      <pre data-lang="python"><code>from langchain.agents import create_agent
+from langchain.agents.middleware import (
+    ModelCallLimitMiddleware,
+    SummarizationMiddleware,
+)
+from langchain.chat_models import init_chat_model
+from langgraph.checkpoint.memory import InMemorySaver
+
+model = init_chat_model("deepseek:deepseek-chat", temperature=0.2)
+
+agent = create_agent(
+    model=model,
+    tools=[search_docs],
+    system_prompt="你是项目文档助手。回答必须引用检索结果；找不到就说找不到。",
+    middleware=[
+        SummarizationMiddleware(max_tokens_before_summary=6000),
+        ModelCallLimitMiddleware(run_limit=12),
+    ],
+    checkpointer=InMemorySaver(),
+)
+
+config = {"configurable": {"thread_id": "demo-1"}}
+result = agent.invoke(
+    {"messages": [{"role": "user", "content": "Agent 的核心公式是什么？"}]},
+    config=config,
+)
+print(result["messages"][-1].content)</code></pre>
+
+      <div class="callout warn">
+        <strong>API 名称以版本文档为准</strong>
+        <p>
+          中间件的构造参数（如 <code>max_tokens_before_summary</code>、<code>run_limit</code>）在不同小版本间可能调整。
+          写代码前查当前版本文档，或先用 <code>help()</code> / 类型提示确认签名。
+        </p>
+      </div>
+
+      <h2>6. 常见坑</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>问题</th><th>原因</th><th>修正</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>报 <code>prompt</code> 参数不存在</td><td>1.x 改为 <code>system_prompt</code></td><td>替换参数名</td></tr>
+            <tr><td>恢复会话后状态丢失</td><td>没有 checkpointer 或 <code>thread_id</code> 不一致</td><td>配置持久化并用同一 thread_id</td></tr>
+            <tr><td>HITL 恢复失败</td><td>缺少检查点或恢复方式不对</td><td>使用支持中断的 checkpointer，按文档恢复</td></tr>
+            <tr><td>Agent 无限调用工具</td><td>没有调用次数上限</td><td>ModelCallLimit / ToolCallLimit</td></tr>
+            <tr><td>结构化输出为空</td><td>模型不支持或策略不匹配</td><td>换 ToolStrategy 或检查 response_format</td></tr>
+            <tr><td>旧教程代码跑不通</td><td><code>AgentExecutor</code> / <code>create_react_agent</code></td><td>迁移到 <code>create_agent</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li><code>create_agent</code> 返回的对象为什么能支持持久化与中断？</li>
+          <li><code>thread_id</code> 的作用是什么？</li>
+          <li>HITL 为什么依赖 checkpointer？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. 它返回一个编译后的 LangGraph 图，持久化、检查点、中断与流式都由 LangGraph 运行时提供。<br>
+            2. 标识一段会话/线程，用于读写对应的检查点；同一个用户或任务应复用同一个 thread_id。<br>
+            3. 图需要在工具执行前暂停、保存状态，之后从同一状态恢复；没有检查点就无法安全恢复。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li><code>create_agent</code> 是 1.x 的默认入口，返回 LangGraph 图。</li>
+          <li>Agent 状态围绕 <code>messages</code>；自定义状态通过中间件扩展。</li>
+          <li>三种基础用法：模型两种传法、invoke、绑定工具。</li>
+          <li>四种进阶：结构化输出、错误处理、流式、HITL。</li>
+          <li>持久化与 HITL 都依赖 checkpointer + thread_id。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

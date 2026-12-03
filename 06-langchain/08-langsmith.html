@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LangSmith 观测与评测 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="06-langchain/08-langsmith.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">06 · LangChain 实战</div>
+        <h1>LangSmith 观测与评测</h1>
+        <p class="lede">
+          Agent 是非确定的，没有 Trace 与评测就无法判断「改好了」还是「碰巧过了」。
+          LangSmith 覆盖课程第 03 章：追踪、数据集、评估器与生产监控。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 20 分钟</span>
+          <span>前置：RAG 与 Milvus</span>
+          <span>难度：中级</span>
+        </div>
+      </header>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>开启 LangChain / LangGraph 的自动 Trace。</li>
+          <li>用 <code>@traceable</code> 追踪自定义函数。</li>
+          <li>构建数据集与评估器，做回归对比。</li>
+          <li>理解 Trace 的隐私、采样与保留策略。</li>
+        </ul>
+      </div>
+
+      <h2>1. LangSmith 解决什么问题</h2>
+      <div class="cards">
+        <div class="card"><h3>Trace</h3><p>一次任务中每次模型调用、工具调用、耗时、Token 与错误，形成可展开的树。</p></div>
+        <div class="card"><h3>Datasets</h3><p>把真实问题与期望结果固化成评测集，支持版本与重复实验。</p></div>
+        <div class="card"><h3>Evaluators</h3><p>规则、精确匹配、LLM-as-Judge 等评估器，量化改动效果。</p></div>
+        <div class="card"><h3>Monitoring</h3><p>线上反馈、延迟、成本、错误与用户满意度，形成持续改进闭环。</p></div>
+      </div>
+
+      <h2>2. 开启自动追踪</h2>
+      <pre data-lang="bash"><code>export LANGSMITH_TRACING=true
+export LANGSMITH_API_KEY="lsv2_..."
+export LANGSMITH_PROJECT="harness-learning"</code></pre>
+
+      <p>
+        LangChain 与 LangGraph 会自动读取这些环境变量，把 Agent 运行上报为 Trace，
+        通常不需要在业务代码里加包装。首次接入建议在开发环境开启，确认数据范围后再决定生产采样。
+      </p>
+
+      <h3>2.1 追踪自定义函数</h3>
+      <pre data-lang="python"><code>from langsmith import traceable
+
+@traceable(name="retrieve_and_rerank")
+def retrieve_and_rerank(query: str):
+    docs = retriever.invoke(query)
+    return rerank(query, docs)</code></pre>
+
+      <h2>3. 一条 Trace 里看什么</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>层级</th><th>内容</th><th>用途</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Run</td><td>一次 Agent 调用的总耗时、状态、输入输出</td><td>定位整体失败与成本</td></tr>
+            <tr><td>Model call</td><td>模型名、消息摘要、工具 Schema、Token、延迟</td><td>判断决策质量与上下文问题</td></tr>
+            <tr><td>Tool call</td><td>工具名、参数、结果、错误、耗时</td><td>定位工具误用与外部故障</td></tr>
+            <tr><td>Middleware</td><td>摘要、审批、限额、重试等执行记录</td><td>确认护栏是否生效</td></tr>
+            <tr><td>Retriever</td><td>查询、召回片段、分数、来源</td><td>判断 RAG 召回质量</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>调试顺序</strong>
+        <p>
+          先找第一个偏离预期的步骤，再看当时上下文里多了/少了什么，然后看模型为什么这样决策，
+          最后看工具结果是否按预期。不要从最终答案反推全部原因。
+        </p>
+      </div>
+
+      <h2>4. 数据集与评估</h2>
+      <pre data-lang="python"><code>from langsmith import Client
+
+client = Client()
+
+dataset = client.create_dataset("faq-eval")
+client.create_examples(
+    dataset_id=dataset.id,
+    inputs=[
+        {"question": "退款需要什么材料？"},
+        {"question": "如何修改收货地址？"},
+    ],
+    outputs=[
+        {"answer": "订单号与退款原因。"},
+        {"answer": "在订单详情页提交修改申请。"},
+    ],
+)</code></pre>
+
+      <pre data-lang="python"><code>def answer_agent(inputs: dict) -> dict:
+    result = agent.invoke({
+        "messages": [{"role": "user", "content": inputs["question"]}]
+    })
+    return {"answer": result["messages"][-1].content}
+
+def contains_expected(run, example) -> dict:
+    expected = example.outputs["answer"]
+    actual = run.outputs["answer"]
+    return {
+        "key": "contains_expected",
+        "score": 1.0 if expected in actual else 0.0,
+    }
+
+from langsmith.evaluation import evaluate
+
+results = evaluate(
+    answer_agent,
+    data="faq-eval",
+    evaluators=[contains_expected],
+    experiment_prefix="baseline-v1",
+)</code></pre>
+
+      <p>
+        评估器可以组合：规则匹配、关键词覆盖、引用正确性、LLM-as-Judge、人工标注。
+        对非确定系统，同一实验建议重复采样，关注均值与方差，而不是单次结果。
+      </p>
+
+      <h2>5. 生产监控与反馈</h2>
+      <ul>
+        <li>记录用户反馈（赞/踩、转人工、追问次数），与 Trace 关联。</li>
+        <li>监控延迟、Token、成本、错误率、工具失败率与审批拒绝率。</li>
+        <li>对失败样本做归因，补充进评测集，形成数据飞轮。</li>
+        <li>按租户/场景分桶，避免整体指标掩盖局部退化。</li>
+      </ul>
+
+      <h2>6. 隐私与安全</h2>
+      <div class="callout danger">
+        <strong>Trace 会包含真实数据</strong>
+        <p>
+          Trace 可能包含用户输入、文件内容、工具结果与模型输出。接入前要明确：
+          哪些项目/租户允许上报，哪些字段必须脱敏，保留多久，谁能访问。
+          不要把密钥、身份证号、支付信息等写入 Trace。
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>风险</th><th>措施</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>敏感信息落库</td><td>PIIMiddleware / 日志脱敏 / 字段白名单</td></tr>
+            <tr><td>跨租户可见</td><td>项目隔离、访问控制、租户标签</td></tr>
+            <tr><td>成本过高</td><td>采样、只上报关键链路、限制保留期</td></tr>
+            <tr><td>评测集泄漏</td><td>评测集与训练/提示词隔离，定期更新</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>7. 与 Harness 评测页的关系</h2>
+      <p>
+        LangSmith 是工具，<a href="../02-harness/06-evaluation.html">评测与可观测性</a> 讲的是方法：
+        三层度量、结果预言机、可靠性数学、CI 门禁。两者结合才是完整方案：
+      </p>
+      <ul>
+        <li>用 LangSmith 采集 Trace 与实验数据。</li>
+        <li>用测试/编译/Schema/人工抽检作为结果预言机。</li>
+        <li>用 CI 跑回归，成功率、成本、延迟、安全任一显著退化就阻断。</li>
+        <li>用真实失败样本持续扩充评测集。</li>
+      </ul>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li>为什么「有 Trace」不等于「质量有保证」？</li>
+          <li>评估 Agent 时为什么建议重复采样？</li>
+          <li>接入 LangSmith 前必须确认哪三件事？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. Trace 只记录发生了什么，不判断结果是否正确；还需要数据集、评估器与业务验收标准。<br>
+            2. Agent 非确定，单次结果可能是偶然；重复采样看均值与方差更可靠。<br>
+            3. 数据范围与脱敏、访问控制与保留期、成本与采样策略。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>LangSmith = Trace + Datasets + Evaluators + Monitoring。</li>
+          <li>环境变量即可让 LangChain/LangGraph 自动上报；自定义函数用 <code>@traceable</code>。</li>
+          <li>评测要结合规则、LLM 评委与人工，重复采样看方差。</li>
+          <li>Trace 含真实数据，隐私、访问控制与保留策略必须先定。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>

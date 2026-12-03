@@ -61,7 +61,22 @@
       intro: "用项目固化能力，并建立持续跟踪前沿的资源体系。",
       items: [
         { id: "05-advanced/01-projects.html", title: "实战项目与 12 周路线", desc: "五个项目、验收标准与能力自评", time: "20 分钟" },
-        { id: "05-advanced/02-resources.html", title: "资源、论文与术语表", desc: "精选链接、经典论文与 70+ 术语", time: "参考" }
+        { id: "05-advanced/02-resources.html", title: "资源、论文与术语表", desc: "精选链接、经典论文与 90+ 术语", time: "参考" }
+      ]
+    },
+    {
+      title: "06 · LangChain 实战",
+      intro: "用 LangChain 1.x 把 Harness 概念落地：模型、工具、create_agent、中间件、记忆、RAG 与 LangSmith。",
+      items: [
+        { id: "06-langchain/01-overview.html", title: "LangChain 1.x 全景", desc: "版本变化、家族四层、四大场景与最小示例", time: "18 分钟" },
+        { id: "06-langchain/02-models-messages.html", title: "模型、消息与提示词", desc: "init_chat_model、invoke/stream、Message 与模板", time: "22 分钟" },
+        { id: "06-langchain/03-tools-structured.html", title: "Tools 与结构化输出", desc: "@tool、bind_tools、response_format 与策略", time: "22 分钟" },
+        { id: "06-langchain/04-agents.html", title: "create_agent 与 AgentState", desc: "基础/进阶用法、流式、错误处理与 HITL", time: "24 分钟" },
+        { id: "06-langchain/05-middleware.html", title: "中间件 12 件套", desc: "Hook 顺序、官方中间件、自定义与组合", time: "26 分钟" },
+        { id: "06-langchain/06-context-memory.html", title: "上下文与记忆", desc: "checkpointer、Store、裁剪与摘要", time: "24 分钟" },
+        { id: "06-langchain/07-rag-milvus.html", title: "RAG 与 Milvus", desc: "五步流程、Milvus、检索工具与客服项目", time: "30 分钟" },
+        { id: "06-langchain/08-langsmith.html", title: "LangSmith 观测与评测", desc: "Trace、数据集、评估器与生产监控", time: "20 分钟" },
+        { id: "06-langchain/09-project-selection.html", title: "项目与选型", desc: "综合项目、框架对比与 0.3→1.x 迁移", time: "18 分钟" }
       ]
     }
   ];

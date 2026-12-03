@@ -206,7 +206,9 @@
           </thead>
           <tbody>
             <tr><td>OpenAI Agents SDK</td><td>轻量 Agent / Handoff / Guardrails / Tracing</td><td><a href="https://openai.github.io/openai-agents-python/">openai.github.io/openai-agents-python</a></td></tr>
+            <tr><td>LangChain 1.x</td><td>Agent 框架与生态，<code>create_agent</code> + middleware</td><td><a href="https://docs.langchain.com/">docs.langchain.com</a></td></tr>
             <tr><td>LangGraph</td><td>状态图编排、检查点与人工介入</td><td><a href="https://langchain-ai.github.io/langgraph/">langchain-ai.github.io/langgraph</a></td></tr>
+            <tr><td>LangSmith</td><td>Trace、数据集、评估与生产监控</td><td><a href="https://docs.langchain.com/">docs.langchain.com</a></td></tr>
             <tr><td>Claude Agent SDK</td><td>编码 / 文件 / 终端 Agent 运行时</td><td><a href="https://docs.claude.com/en/api/agent-sdk/overview">docs.claude.com</a></td></tr>
             <tr><td>Google ADK</td><td>多 Agent 开发与部署</td><td><a href="https://google.github.io/adk-docs/">google.github.io/adk-docs</a></td></tr>
             <tr><td>PydanticAI</td><td>类型安全的 Python Agent 框架</td><td><a href="https://ai.pydantic.dev/">ai.pydantic.dev</a></td></tr>
@@ -218,8 +220,35 @@
         </table>
       </div>
 
+      <h3>4.1 LangChain 生态资源</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>资源</th><th>内容</th><th>链接</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>LangChain 官方文档</td><td>模型、消息、工具、Agent、middleware</td><td><a href="https://docs.langchain.com/">docs.langchain.com</a></td></tr>
+            <tr><td>LangChain v1 迁移指南</td><td>0.3 → 1.x 的破坏性变化与替代写法</td><td><a href="https://docs.langchain.com/oss/python/migrate/langchain-v1">docs.langchain.com/oss/python/migrate/langchain-v1</a></td></tr>
+            <tr><td>LangChain GitHub</td><td>源码、示例与发布说明</td><td><a href="https://github.com/langchain-ai/langchain">github.com/langchain-ai/langchain</a></td></tr>
+            <tr><td>LangGraph 文档</td><td>状态图、检查点、HITL 与长任务</td><td><a href="https://langchain-ai.github.io/langgraph/">langchain-ai.github.io/langgraph</a></td></tr>
+            <tr><td>LangSmith</td><td>Trace、数据集、评估与监控</td><td><a href="https://smith.langchain.com/">smith.langchain.com</a></td></tr>
+            <tr><td>Milvus 安装文档</td><td>Standalone / 集群部署与运维</td><td><a href="https://milvus.io/docs/install_standalone-docker.md">milvus.io/docs</a></td></tr>
+            <tr><td>尚硅谷 LangChain 课程</td><td>2026 版视频教程，基于 LangChain 1.2.12</td><td><a href="https://www.atguigu.com/video/364/">atguigu.com/video/364</a></td></tr>
+            <tr><td>课程笔记（第三方）</td><td>目录与知识点速查</td><td><a href="https://github.com/xbsheng/atguigu-note">github.com/xbsheng/atguigu-note</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>本教程的 LangChain 专项模块</strong>
+        <p>
+          按课程 10 章重组为 9 页，包含可运行示例、中间件、记忆、RAG + Milvus、LangSmith 与综合项目：
+          <a href="../06-langchain/01-overview.html">进入 06 · LangChain 实战</a>。
+        </p>
+      </div>
+
       <h2>5. 术语表</h2>
-      <p class="small">按主题分组，共 70+ 条。遇到陌生词先在这里查。</p>
+      <p class="small">按主题分组，共 90+ 条。遇到陌生词先在这里查。</p>
 
       <h3>模型与基础</h3>
       <div class="table-wrap">
@@ -343,6 +372,33 @@
             <tr><td><strong>Code Mode / PTC</strong></td><td>模型写代码编排工具调用，减少往返。</td></tr>
             <tr><td><strong>Creator Mode</strong></td><td>检查运行时、试验插件、组合新模式。</td></tr>
             <tr><td><strong>Ralph</strong></td><td>DSH 中的循环/持续执行工作流模式。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>LangChain / LangGraph</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>术语</th><th>解释</th></tr></thead>
+          <tbody>
+            <tr><td><strong>create_agent</strong></td><td>LangChain 1.x 的 Agent 入口，返回编译后的 LangGraph 图。</td></tr>
+            <tr><td><strong>AgentState</strong></td><td>Agent 的状态结构，默认围绕 messages。</td></tr>
+            <tr><td><strong>Middleware</strong></td><td>Agent Loop 的横切扩展点：摘要、审批、限额、重试、脱敏等。</td></tr>
+            <tr><td><strong>Hook</strong></td><td>middleware 在模型/工具调用前后执行的函数，如 before_model。</td></tr>
+            <tr><td><strong>Checkpointer</strong></td><td>保存会话检查点，支持恢复、HITL 与长任务。</td></tr>
+            <tr><td><strong>thread_id</strong></td><td>标识一条会话/线程，用于读写检查点。</td></tr>
+            <tr><td><strong>Store</strong></td><td>跨会话长期记忆的命名空间键值存储。</td></tr>
+            <tr><td><strong>LangSmith</strong></td><td>Trace、数据集、评估器与生产监控平台。</td></tr>
+            <tr><td><strong>ToolStrategy</strong></td><td>把结构化输出 Schema 当作工具调用的策略。</td></tr>
+            <tr><td><strong>ProviderStrategy</strong></td><td>使用模型提供方原生结构化输出能力的策略。</td></tr>
+            <tr><td><strong>langchain-classic</strong></td><td>存放旧链、检索器、hub 等 legacy API 的包。</td></tr>
+            <tr><td><strong>LCEL</strong></td><td>LangChain Expression Language，用管道组合提示词、模型与解析器。</td></tr>
+            <tr><td><strong>RAG</strong></td><td>检索增强生成：加载、切分、向量化、入库、检索生成。</td></tr>
+            <tr><td><strong>Embedding</strong></td><td>把文本映射为向量，用于相似度检索。</td></tr>
+            <tr><td><strong>Chunk</strong></td><td>文档切分后的片段，是检索与引用的基本单位。</td></tr>
+            <tr><td><strong>Retriever</strong></td><td>根据查询召回文档片段的接口。</td></tr>
+            <tr><td><strong>Milvus</strong></td><td>开源向量数据库，支持集合、索引与相似度检索。</td></tr>
+            <tr><td><strong>Trace</strong></td><td>一次任务的结构化执行记录，包含模型、工具与中间件调用。</td></tr>
           </tbody>
         </table>
       </div>

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LangChain 1.x 全景 · Agent 学习手册</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<script>try{var t=localStorage.getItem('harness-learning-theme-v1');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body data-root="../" data-page="06-langchain/01-overview.html">
+<a class="skip-link" href="#content">跳到正文</a>
+
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="教程导航"></aside>
+
+  <main class="main" id="content">
+    <article class="article">
+      <header class="article-head">
+        <div class="eyebrow">06 · LangChain 实战</div>
+        <h1>LangChain 1.x 全景</h1>
+        <p class="lede">
+          LangChain 是当前使用最广的 Agent 开发框架之一。1.0 之后它不再是「链式调用的胶水库」，
+          而是以 <code>create_agent</code> 为核心、运行在 LangGraph 之上的 Agent 框架。
+          这一页先建立版本认知与整体地图。
+        </p>
+        <div class="meta-row">
+          <span data-reading-time>约 18 分钟</span>
+          <span>前置：框架与协议选型</span>
+          <span>难度：入门 → 中级</span>
+        </div>
+      </header>
+
+      <div class="callout warn">
+        <strong>版本敏感提示</strong>
+        <p>
+          本章以 LangChain 1.x 为主（尚硅谷 2026 版课程基于 1.2.12；公开资料显示 2026 年末已到 1.4 左右）。
+          1.0 与 0.3 的 Agent API 差异很大，网上大量旧教程仍在使用 <code>AgentExecutor</code>、
+          <code>create_react_agent</code> 或 <code>pre_model_hook</code>，阅读时务必先看版本。
+          具体 API 以当前官方文档为准。
+        </p>
+      </div>
+
+      <div class="callout tip">
+        <strong>你将学会</strong>
+        <ul>
+          <li>分清 LangChain、LangGraph、LangSmith、部署平台各自负责什么。</li>
+          <li>理解 1.x 的核心变化：<code>create_agent</code>、middleware、<code>langchain-classic</code>。</li>
+          <li>用最少代码跑起一个 Agent。</li>
+          <li>判断什么场景该用 LangChain，什么场景不该。</li>
+        </ul>
+      </div>
+
+      <h2>1. LangChain 在 Agent 技术栈中的位置</h2>
+      <div class="flow" aria-label="LangChain 技术栈">
+        <div class="flow-node">
+          <b>模型与工具</b>
+          <span>OpenAI、DeepSeek、本地模型；API、MCP、内部服务。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node accent">
+          <b>LangChain</b>
+          <span>模型、消息、工具、结构化输出、<code>create_agent</code>、middleware。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">
+          <b>LangGraph</b>
+          <span>有状态运行时：图执行、持久化、检查点、人工介入、流式。</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node green">
+          <b>LangSmith</b>
+          <span>Trace、数据集、评估器、生产监控。</span>
+        </div>
+      </div>
+
+      <p>
+        关键理解：<strong><code>create_agent</code> 返回的是一个编译后的 LangGraph 图</strong>。
+        所以你既可以用最简单的 Agent API，也可以在需要时把它作为子图嵌入更大的工作流。
+        这正是 LangChain 1.x 把「简单」与「可控」统一起来的方式。
+      </p>
+
+      <h2>2. 家族四大支柱</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>支柱</th><th>职责</th><th>你需要关心什么</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>LangChain</strong></td>
+              <td>模型/消息/工具/结构化输出等核心抽象，以及 <code>create_agent</code></td>
+              <td>版本 API、middleware、与模型提供方的兼容性</td>
+            </tr>
+            <tr>
+              <td><strong>LangGraph</strong></td>
+              <td>底层有状态运行时：图、检查点、HITL、流式、长任务</td>
+              <td>thread_id、checkpointer、状态 schema、恢复语义</td>
+            </tr>
+            <tr>
+              <td><strong>LangSmith</strong></td>
+              <td>Trace、调试、数据集、评估、生产监控</td>
+              <td>隐私脱敏、采样、评估集维护</td>
+            </tr>
+            <tr>
+              <td><strong>部署平台 / LangServe</strong></td>
+              <td>把 Agent 暴露成 API 或托管服务</td>
+              <td>鉴权、配额、可观测、版本发布</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">
+        生态命名仍在演进，不同文档对「四大支柱」的划分可能略有差异；抓住「核心抽象 / 运行时 / 观测 / 部署」四层即可。
+      </p>
+
+      <h2>3. 大模型四大开发场景</h2>
+      <div class="cards">
+        <div class="card"><h3>对话与问答</h3><p>多轮聊天、客服、知识问答。重点是消息管理、提示词与记忆。</p></div>
+        <div class="card"><h3>RAG 知识库</h3><p>加载、切分、向量化、检索、生成。重点是召回质量与引用。</p></div>
+        <div class="card"><h3>工具型 Agent</h3><p>模型自主选择工具、多步执行。重点是 Agent Loop、工具设计与权限。</p></div>
+        <div class="card"><h3>多 Agent / 工作流</h3><p>角色分工、并行、交接。重点是状态、路由、成本与可靠性。</p></div>
+      </div>
+
+      <h2>4. LangChain 1.x 的关键变化</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>0.3 及以前</th><th>1.x 写法</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>AgentExecutor</code></td>
+              <td><code>create_agent</code></td>
+              <td>1.x 的默认 Agent 入口，返回 LangGraph 图。</td>
+            </tr>
+            <tr>
+              <td><code>create_react_agent</code>（langgraph.prebuilt）</td>
+              <td><code>langchain.agents.create_agent</code></td>
+              <td>旧入口已不推荐；迁移时搜索并替换。</td>
+            </tr>
+            <tr>
+              <td><code>pre_model_hook</code> / <code>post_model_hook</code></td>
+              <td>middleware</td>
+              <td>重试、动态提示、审批、日志、护栏都放进中间件。</td>
+            </tr>
+            <tr>
+              <td><code>prompt=</code></td>
+              <td><code>system_prompt=</code></td>
+              <td>参数名变化，注意旧代码。</td>
+            </tr>
+            <tr>
+              <td>大而全的 <code>langchain</code></td>
+              <td><code>langchain</code> + <code>langchain-classic</code></td>
+              <td>旧链、旧检索器迁到 classic；新项目直接装 provider 包。</td>
+            </tr>
+            <tr>
+              <td>结构化输出另起节点</td>
+              <td>主循环内生成</td>
+              <td>减少额外模型调用，返回 <code>structured_response</code>。</td>
+            </tr>
+            <tr>
+              <td>Python 3.8/3.9</td>
+              <td>Python 3.10+</td>
+              <td>1.x 的最低版本要求。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>5. 安装与最小示例</h2>
+      <pre data-lang="bash"><code># 基础
+pip install -U langchain langgraph langchain-openai langsmith
+
+# 使用 DeepSeek（也可用 ChatOpenAI + base_url 兼容）
+pip install -U langchain-deepseek
+
+# 本章后续会用到的 RAG 依赖
+pip install -U langchain-community langchain-text-splitters langchain-milvus pymilvus</code></pre>
+
+      <pre data-lang="python"><code>from langchain.agents import create_agent
+from langchain.chat_models import init_chat_model
+
+# 1) 初始化模型：字符串形式最简洁
+model = init_chat_model("deepseek:deepseek-chat", temperature=0.2)
+
+# 2) 创建 Agent（不挂工具时，就是一个带 system prompt 的对话 Agent）
+agent = create_agent(
+    model=model,
+    tools=[],
+    system_prompt="你是一个简洁、准确的中文助手。",
+)
+
+# 3) 调用：输入是 messages
+result = agent.invoke({
+    "messages": [{"role": "user", "content": "用三句话解释什么是 Agent。"}]
+})
+print(result["messages"][-1].content)</code></pre>
+
+      <div class="callout info">
+        <strong>如果 <code>deepseek:</code> 前缀不可用</strong>
+        <p>
+          可以改用 OpenAI 兼容方式：
+          <code>from langchain_openai import ChatOpenAI</code>，然后
+          <code>ChatOpenAI(model="deepseek-chat", base_url="https://api.deepseek.com", api_key="...")</code>。
+          模型初始化方式不影响后面的 Agent、工具与中间件用法。
+        </p>
+      </div>
+
+      <h2>6. 什么时候用 LangChain，什么时候不用</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>场景</th><th>建议</th><th>原因</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>快速搭建 RAG / 工具 Agent</td><td>用</td><td>模型适配、工具、检索器、评估生态齐全</td></tr>
+            <tr><td>需要持久化、HITL、长任务</td><td>用 LangGraph 或 <code>create_agent</code></td><td>内置检查点与中断恢复</td></tr>
+            <tr><td>需要严格权限、沙箱、审计</td><td>LangChain + 自建 Harness 治理层</td><td>框架负责编排，安全边界仍要自己做</td></tr>
+            <tr><td>极简单次调用、无状态工具</td><td>不必</td><td>直接 SDK 更薄、更可控</td></tr>
+            <tr><td>强定制运行时、插件化</td><td>参考 DSH 或自研</td><td>框架抽象可能限制深度定制</td></tr>
+            <tr><td>团队已有成熟编排平台</td><td>评估迁移成本</td><td>避免为框架而框架</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>7. 本模块与课程目录的对应</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>尚硅谷课程章节</th><th>本模块页面</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>01 LangChain 概述</td><td>本页</td></tr>
+            <tr><td>02 模型创建与调用、04 Message 与提示词模板</td><td><a href="02-models-messages.html">模型、消息与提示词</a></td></tr>
+            <tr><td>05 Tools、06 结构化输出</td><td><a href="03-tools-structured.html">Tools 与结构化输出</a></td></tr>
+            <tr><td>07 智能体</td><td><a href="04-agents.html">create_agent 与 AgentState</a></td></tr>
+            <tr><td>08 中间件</td><td><a href="05-middleware.html">中间件 12 件套</a></td></tr>
+            <tr><td>09 上下文与记忆</td><td><a href="06-context-memory.html">上下文与记忆</a></td></tr>
+            <tr><td>10 RAG</td><td><a href="07-rag-milvus.html">RAG 与 Milvus</a></td></tr>
+            <tr><td>03 LangSmith</td><td><a href="08-langsmith.html">LangSmith 观测与评测</a></td></tr>
+            <tr><td>综合项目</td><td><a href="09-project-selection.html">项目与选型</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz">
+        <b>自测：你真的理解了吗？</b>
+        <ol>
+          <li><code>create_agent</code> 与 LangGraph 是什么关系？</li>
+          <li>为什么 1.x 要把旧链和检索器拆到 <code>langchain-classic</code>？</li>
+          <li>什么情况下你会选择直接调用模型 SDK，而不是 LangChain？</li>
+        </ol>
+        <details>
+          <summary>查看参考答案</summary>
+          <p>
+            1. <code>create_agent</code> 构建并返回一个编译后的 LangGraph 图；Agent 的持久化、中断、流式等能力来自 LangGraph 运行时。<br>
+            2. 缩小核心包体积与概念面，让新项目聚焦 Agent；旧链式 API 仍可用，但不再作为主路径。<br>
+            3. 单次调用、无状态、无复杂工具编排，或需要极薄可控的运行时时，直接 SDK 更简单。
+          </p>
+        </details>
+      </div>
+
+      <div class="key-takeaways">
+        <b>关键要点</b>
+        <ul>
+          <li>LangChain 1.x 的核心是 <code>create_agent</code> + middleware，运行在 LangGraph 之上。</li>
+          <li>四层：核心抽象、运行时、观测、部署。</li>
+          <li>1.x 与 0.3 API 差异大，先看版本再抄代码。</li>
+          <li>LangChain 负责编排与生态，权限、沙箱、审计仍要自己的 Harness 兜底。</li>
+        </ul>
+      </div>
+
+      <div id="mark-read" class="mark-read"></div>
+    </article>
+  </main>
+
+  <aside id="page-toc" class="page-toc" aria-label="本页目录"></aside>
+</div>
+
+<script src="../assets/js/app.js"></script>
+</body>
+</html>
