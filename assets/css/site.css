@@ -427,7 +427,65 @@ html[data-theme="dark"] .theme-icon {
 .article ul, .article ol { margin: 12px 0; padding-left: 24px; }
 .article li { margin: 6px 0; }
 .article li::marker { color: var(--faint); }
-.article strong { color: var(--text); font-weight: 650; }
+.article strong { color: var(--text); font-weight: 700; }
+
+/* 正文中的重点内容：默认蓝色高亮，避免手动标记遗漏关键概念 */
+.article p strong,
+.article li strong,
+.article blockquote strong {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, transparent 58%, var(--accent-soft) 58%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.article table strong {
+  padding: 0;
+  background: none;
+  color: var(--accent-2);
+}
+
+/* <mark>：需要记住的结论，用黄色高亮 */
+.article mark {
+  padding: 0 3px;
+  border-radius: 3px;
+  color: inherit;
+  font-weight: 600;
+  background: linear-gradient(180deg, transparent 52%, #fde68a 52%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+html[data-theme="dark"] .article mark {
+  color: #fef3c7;
+  background: linear-gradient(180deg, transparent 52%, rgba(251, 191, 36, 0.28) 52%);
+}
+
+/* 「核心结论」块：用于一段必须理解的总结 */
+.article .key-line {
+  margin: 24px 0;
+  padding: 15px 18px 15px 20px;
+  border-left: 4px solid var(--accent-2);
+  border-radius: 0 10px 10px 0;
+  background: linear-gradient(90deg, var(--accent-2-soft), transparent 88%);
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.75;
+}
+.article .key-line::before {
+  content: "核心结论";
+  display: inline-block;
+  margin-right: 10px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--accent-2);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  vertical-align: 2px;
+}
+html[data-theme="dark"] .article .key-line::before { color: #042f2e; }
 .article hr {
   margin: 40px 0;
   border: 0;
@@ -435,12 +493,14 @@ html[data-theme="dark"] .theme-icon {
 }
 
 .article blockquote {
-  margin: 20px 0;
-  padding: 12px 18px;
-  border-left: 4px solid var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text-2);
-  border-radius: 0 8px 8px 0;
+  margin: 24px 0;
+  padding: 14px 20px;
+  border-left: 4px solid var(--accent-2);
+  background: linear-gradient(90deg, var(--accent-2-soft), transparent 90%);
+  color: var(--text);
+  border-radius: 0 10px 10px 0;
+  font-size: 15.5px;
+  line-height: 1.75;
 }
 .article blockquote p:first-child { margin-top: 0; }
 .article blockquote p:last-child { margin-bottom: 0; }
@@ -765,21 +825,34 @@ pre .fn { color: #f0abfc; }
 .quiz details p { margin: 8px 0 0; font-size: 13.5px; color: var(--text-2); }
 
 .key-takeaways {
-  margin: 32px 0 0;
-  padding: 18px 22px;
+  margin: 36px 0 0;
+  padding: 20px 24px;
   border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
   border-radius: var(--radius);
-  background: linear-gradient(135deg, var(--accent-soft), transparent 70%), var(--surface);
+  background: linear-gradient(135deg, var(--accent-soft), transparent 65%), var(--surface);
+  box-shadow: var(--shadow);
 }
 .key-takeaways > b {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 14px;
-  color: var(--accent);
-  letter-spacing: 0.02em;
+  display: inline-block;
+  margin-bottom: 12px;
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  letter-spacing: 0.08em;
 }
-.key-takeaways ul { margin: 0; padding-left: 20px; }
-.key-takeaways li { font-size: 14px; }
+.key-takeaways ul { margin: 0; padding-left: 0; list-style: none; }
+.key-takeaways li { position: relative; padding-left: 22px; font-size: 14.5px; }
+.key-takeaways li::before {
+  content: "";
+  position: absolute;
+  left: 4px; top: 0.62em;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
 
 /* SVG 图容器 */
 .figure {
@@ -1177,6 +1250,7 @@ pre .fn { color: #f0abfc; }
   .article { max-width: none; }
   .code-shell { border: 1px solid #ccc; box-shadow: none; }
   a { color: inherit; text-decoration: underline; }
+  .article mark, .article strong, .article .key-line { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
 @media (prefers-reduced-motion: reduce) {

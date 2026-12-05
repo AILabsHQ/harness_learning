@@ -236,7 +236,7 @@ if msg.tool_calls:
       <div class="callout info">
         <strong>关键理解</strong>
         <p>
-          工具调用的「执行」永远发生在你的代码里，而不是模型里。模型只能<strong>请求</strong>。
+          <mark>工具调用的「执行」永远发生在你的代码里，而不是模型里。</mark> 模型只能<strong>请求</strong>。
           这正是权限、审批与沙箱的插入点，也是 Harness 存在的根本原因。
         </p>
       </div>
@@ -261,13 +261,12 @@ if msg.tool_calls:
         </table>
       </div>
 
-      <p>
-        2026 年的行业演进可以概括为三段：
-        <strong>Prompt Engineering</strong>（单次交互）→
+      <div class="key-line">
+        行业演进可以概括为三段：<strong>Prompt Engineering</strong>（单次交互）→
         <strong>Context Engineering</strong>（整个会话）→
         <strong>Harness Engineering</strong>（跨会话的长任务与运行时）。
         每一层都没有淘汰上一层，而是把它包含进来。
-      </p>
+      </div>
 
       <h2>6. Agent 中最常见的模型失败模式</h2>
       <div class="table-wrap">
