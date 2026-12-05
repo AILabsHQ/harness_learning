@@ -78,6 +78,7 @@ harness_learning/
 │   ├── css/site.css           全站样式
 │   ├── js/app.js              导航、进度、目录、主题、搜索
 │   └── images/                README 截图
+├── .github/workflows/pages.yml  GitHub Actions 自动发布
 ├── .nojekyll                  让 GitHub Pages 跳过 Jekyll 处理
 └── README.md
 ```
@@ -86,37 +87,47 @@ harness_learning/
 
 ### GitHub Pages（推荐，免费）
 
-这个项目**可以直接挂到 GitHub Pages**，因为它是纯静态站点，不需要构建、不需要后端。
+项目已内置 `.github/workflows/pages.yml`：推送到 `main` 后，GitHub Actions 会自动上传静态产物并部署到 Pages。无需构建，也无需自备 Secret。
 
-步骤：
+**首次启用（只需一次）**
 
-1. 在 GitHub 创建一个仓库，把本项目推上去（免费账号通常需要仓库为 **public**）。
-2. 打开仓库的 **Settings → Pages**。
-3. 在 **Build and deployment** 中：
-   - **Source** 选择 **Deploy from a branch**
-   - **Branch** 选择 **main**，目录选择 **/ (root)**
-4. 点击 **Save**，等待 GitHub Pages 构建完成。
-5. 访问：
+1. 打开仓库的 **Settings → Pages**。
+2. 在 **Build and deployment → Source** 中选择 **GitHub Actions**。
+   - 不要选择 **Deploy from a branch**；二选一，否则 Actions 部署会失败。
+3. 保存后，在 **Actions → Deploy to GitHub Pages** 中点击 **Run workflow**，或再 `git push origin main` 一次。
 
-   ```text
-   https://<你的用户名>.github.io/<仓库名>/
-   ```
+**访问地址**
 
-说明：
+```text
+https://ailabshq.github.io/harness_learning/
+```
 
-- 项目根目录已有 `index.html`，GitHub Pages 会自动把它作为首页。
-- 所有资源与导航都使用相对路径，因此部署在 `/<仓库名>/` 这样的子路径下也能正常工作。
-- 仓库中包含 `.nojekyll`，GitHub Pages 会按普通静态文件发布，不会经过 Jekyll 处理。
-- GitHub Pages 只提供静态托管；本站的搜索、进度、主题切换全部是浏览器端功能，不依赖服务端。
-- 如果使用自定义域名，在 Pages 设置里配置，或添加 `CNAME` 文件即可。
-
-本仓库的 `origin` 已经指向 GitHub，直接推送即可：
+**之后更新**
 
 ```bash
 git push origin main
 ```
 
-之后每次 `git push origin main`，GitHub Pages 会自动重新发布。
+工作流会自动触发并发布。也可以在 Actions 页面手动运行 `workflow_dispatch`。
+
+说明：
+
+- 工作流只使用官方 Actions：`checkout@v7`、`configure-pages@v6`、`upload-pages-artifact@v5`、`deploy-pages@v5`。
+- 权限为最小集合：`contents: read`、`pages: write`、`id-token: write`。
+- 仓库根目录已有 `index.html`，Pages 会自动把它作为首页。
+- 所有资源与导航都使用相对路径，部署在 `/<仓库名>/` 子路径下也能正常工作。
+- 纯静态托管；搜索、进度、主题切换全部是浏览器端功能，不依赖服务端。
+- 如果组织策略禁止 GitHub Pages，需要组织管理员先在组织设置中允许。
+- 如果使用自定义域名，在 Pages 设置里配置，或添加 `CNAME` 文件。
+
+#### 备选：Deploy from a branch
+
+如果不使用 Actions，也可以在 **Settings → Pages** 中选择：
+
+- **Source**: Deploy from a branch
+- **Branch**: `main`，目录 `/ (root)`
+
+这种方式不需要工作流；仓库中的 `.nojekyll` 会让 Pages 跳过 Jekyll 处理。注意不要与上面的 GitHub Actions 方式同时启用。
 
 ### 自有服务器
 
