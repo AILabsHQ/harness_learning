@@ -4,7 +4,7 @@
 
 **这是一个纯静态网站：没有构建步骤、没有后端、没有外部 CDN 依赖。下载后直接双击 `index.html` 即可阅读。**
 
-**在线预览：** <http://101.200.186.38:8302/>
+**在线预览：** <https://ailabshq.github.io/harness_learning/>
 
 ![首页](assets/images/readme-home.png)
 
@@ -85,16 +85,9 @@ harness_learning/
 
 ## 部署
 
-### GitHub Pages（推荐，免费）
+### GitHub Pages（当前使用）
 
-项目已内置 `.github/workflows/pages.yml`：推送到 `main` 后，GitHub Actions 会自动上传静态产物并部署到 Pages。无需构建，也无需自备 Secret。
-
-**首次启用（只需一次）**
-
-1. 打开仓库的 **Settings → Pages**。
-2. 在 **Build and deployment → Source** 中选择 **GitHub Actions**。
-   - 不要选择 **Deploy from a branch**；二选一，否则 Actions 部署会失败。
-3. 保存后，在 **Actions → Deploy to GitHub Pages** 中点击 **Run workflow**，或再 `git push origin main` 一次。
+项目已启用 GitHub Pages，并内置 `.github/workflows/pages.yml`：推送到 `main` 后，GitHub Actions 会自动构建并发布，无需本地构建，也无需自备 Secret。
 
 **访问地址**
 
@@ -102,13 +95,13 @@ harness_learning/
 https://ailabshq.github.io/harness_learning/
 ```
 
-**之后更新**
+**更新方式**
 
 ```bash
 git push origin main
 ```
 
-工作流会自动触发并发布。也可以在 Actions 页面手动运行 `workflow_dispatch`。
+工作流会自动触发并发布，也可以在 **Actions → Deploy to GitHub Pages** 中手动运行 `workflow_dispatch`。
 
 说明：
 
@@ -117,36 +110,8 @@ git push origin main
 - 仓库根目录已有 `index.html`，Pages 会自动把它作为首页。
 - 所有资源与导航都使用相对路径，部署在 `/<仓库名>/` 子路径下也能正常工作。
 - 纯静态托管；搜索、进度、主题切换全部是浏览器端功能，不依赖服务端。
-- 如果组织策略禁止 GitHub Pages，需要组织管理员先在组织设置中允许。
+- 如果 Fork 后首次启用：**Settings → Pages → Source** 选择 **GitHub Actions**，再运行一次工作流。
 - 如果使用自定义域名，在 Pages 设置里配置，或添加 `CNAME` 文件。
-
-#### 备选：Deploy from a branch
-
-如果不使用 Actions，也可以在 **Settings → Pages** 中选择：
-
-- **Source**: Deploy from a branch
-- **Branch**: `main`，目录 `/ (root)`
-
-这种方式不需要工作流；仓库中的 `.nojekyll` 会让 Pages 跳过 Jekyll 处理。注意不要与上面的 GitHub Actions 方式同时启用。
-
-### 自有服务器
-
-如需同时发布到自有服务器，可以添加一个 `deploy` remote，指向服务器上的裸仓库；推送后由 `post-receive` 钩子自动检出到站点目录：
-
-```bash
-git remote add deploy <服务器地址>:/path/to/harness_learning.git
-git push deploy main
-```
-
-## 更新方式
-
-```bash
-# 同步到 GitHub
-git push origin main
-
-# 可选：发布到自有服务器（需要先配置 deploy remote）
-git push deploy main
-```
 
 ## 技术栈
 
